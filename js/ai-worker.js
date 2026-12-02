@@ -4,7 +4,7 @@
 self.window = self;
 self.FC = {};
 importScripts('engine.js', 'factions/humans.js', 'factions/orcs.js', 'factions/demons.js', 'factions/undead.js',
-  'factions/dwarves.js', 'factions/elves.js', 'factions/chthon.js', 'ai.js');
+  'factions/dwarves.js', 'factions/elves.js', 'factions/chthon.js', 'factions/angels.js', 'factions/fishfolk.js', 'factions/gallars.js', 'ai.js');
 self.onmessage = e => {
   const { id, f, snap, owner, depth, budget } = e.data;
   try {

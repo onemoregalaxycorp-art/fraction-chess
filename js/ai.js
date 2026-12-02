@@ -24,8 +24,11 @@
       else if (p.owner === owner) k = p.mind != null && p.mind !== owner ? 0.7 : 1;
       else if (p.mind === owner) k = 0.3;
       if (!k) continue;
+      if (p.petrified) k *= 0.1;                  // окаменевшая фигура — только препятствие
       for (const t of G.partsOf(p)) { const d = FC.PIECES[t]; if (!d.royal) s += pv(d) * k; }
     }
+    // подводные фигуры Рыболюдей живы, просто временно не на доске
+    for (const u of G.players[owner].under || []) { const d = FC.PIECES[u.p.type]; if (!d.royal) s += pv(d); }
     return s;
   }
   const hasAnyMove = (G, owner) => G.hasAnyMove(owner);
@@ -74,8 +77,10 @@
   }
 
   /* --- быстрая оценка всех действий стороны «на 1 ход» --- */
-  function rank(G, owner) {
-    const acts = G.allActions(owner);
+  // careless: «невнимательная» оценка (уровень «Новичок») — не замечает, что фигура встаёт под удар или остаётся без защиты
+  function rank(G, owner, careless) {
+    // действия, не тратящие ход (Галларцы), решаются отдельно (aiFree) — в оценке хода их нет
+    const acts = G.allActions(owner).filter(a => !a.free);
     if (!acts.length) return [];
     const opp = 1 - owner;
     const T0 = G.threatSquares(opp);
@@ -94,7 +99,7 @@
           s += q.owner === owner ? -val(G, q) * 1.5 : val(G, q) * 1.2;
         }
       }
-      if (a.kind === 'convert') { const q = G.at(a.x, a.y); if (q) s += FC.VALUE[G.def(q).cls] * 1.6; }
+      if (a.kind === 'convert') { const q = G.at(a.x, a.y); if (q) s += (pv(G.def(q)) || 0) * 1.6; }
       if (a.kind === 'summon' && a.revive) s += 50;
       if (a.kind === 'revive') s += 2.5;
       if (a.stolen) s -= 0.2;
@@ -124,13 +129,14 @@
       // (дешёвый механизм, разрушившийся после взятия, — потеря меньше: его можно создать заново)
       // (но не когда фигура превратилась во что-то не хуже — слияние в улучшенный механизм)
       if (!f && mover.owner === owner && !a.merge && !a.split && G.winner !== owner && dOwn < 0) s -= mv * (md.mech ? 0.6 : 1.1);
-      if (f && T.has(f.x + ',' + f.y) && !md.royal) s -= mv * 0.85;
+      if (careless) { /* опасность не замечает */ }
+      else if (f && T.has(f.x + ',' + f.y) && !md.royal) s -= mv * 0.85;
       else if (wasAttacked && !md.royal) s += mv * 0.4;
       // другие свои фигуры под боем после хода (зевок)
       let hang = 0;
       for (const o of G.pieces(owner)) {
         if (o.p.id === pid || G.def(o.p).royal) continue;
-        if (T.has(o.x + ',' + o.y)) hang = Math.max(hang, pv(G.def(o.p)));
+        if (!careless && T.has(o.x + ',' + o.y)) hang = Math.max(hang, pv(G.def(o.p)));
       }
       s -= hang * 0.35;
       // без правила шаха (Демоны) лидера можно подставить — не оставлять его под ударом
@@ -203,7 +209,7 @@
       for (const m of ['normal', 'special']) {
         if (forEval && m === 'special' && G.partsOf(p).some(t => SHIFTERS.has(t))) { r.extra = (r.extra || 0) + 6; continue; }
         const acts = G.actionsFor(x, y, m, { side }).acts;
-        for (const a of acts) if (!capsOnly || isGain(G, a)) r.push(a);
+        for (const a of acts) if (!a.free && (!capsOnly || isGain(G, a))) r.push(a);
       }
     return r;
   }
@@ -211,10 +217,13 @@
   function endFast(G) {
     const cur = G.turn;
     for (const { p } of G.pieces(cur)) if (p.cooldown > 0) p.cooldown--;
+    const CF = G.faction(cur); if (CF.onEndTurn) CF.onEndTurn(G, cur);
+    G.players[cur].acted = false; G.players[cur].noKingCap = false;
     for (const { p } of G.allPieces()) if (p.cursedBy === cur && p.cursedTtl > 0) { p.cursedTtl--; if (!p.cursedTtl) p.cursedBy = -1; }
     G.curses = G.curses.filter(c => c.owner !== cur || --c.ttl > 0);
     G.turn = 1 - cur; G.turnNo++;
     const t = G.turn;
+    const NF = G.faction(t); if (G.winner == null && NF.onTurnStart) NF.onTurnStart(G, t);
     if (G.winner == null && G.pieces(t).some(o => o.p.type === 'great_mech' && o.p.born < G.turnNo)) G.winner = t;
   }
 
@@ -230,8 +239,8 @@
     let v = 0;
     for (const s of [side, opp]) {
       const sg = s === side ? 1 : -1, F = G.faction(s), dir = G.players[s].dir;
-      let w = material(G, s) + planScore(G, s);
-      const L = G.leader(s);
+      let w = material(G, s) + planScore(G, s), cd = 0;
+      const L = G.leader(s), O = FC.AI.opts || {};
       for (const { p, x, y } of G.pieces(s)) {
         if (p.infBy) continue;
         const d = G.def(p);
@@ -240,7 +249,7 @@
           const prog = (p.dir || dir) > 0 ? y : 7 - y;             // продвижение к краю превращения
           w += prog >= 3 ? (prog - 2) * (prog - 2) * 0.04 : 0;
         } else if (d.cls === 'knight' || d.cls === 'bishop') w += CENTER(x, y) * 0.06;
-        if (p.cooldown > 0) w -= 0.15;                             // дальняя атака перезаряжается
+        if (p.cooldown > 0) { w -= 0.15; cd++; }                   // дальняя атака перезаряжается
         if (p.stolen) w += 0.25;                                   // у фигуры Демонов есть похищенный ход
         if (F.borrowMoves) {                                       // Люди: «Строй» — соседние свои фигуры дают ходы
           for (const [dx, dy] of FC.ALL8) { const n = G.at(x + dx, y + dy); if (n && n.owner === s && n.type !== p.type) w += 0.04; }
@@ -248,8 +257,34 @@
       }
       // подвижность: сколько действий доступно (дешёвая оценка без проверки шаха)
       const all = rawActs(G, s, false, true);
-      w += (all.length + (all.extra || 0)) * 0.025;
+      if (O.mobCap) {
+        // подвижность одной фигуры считается не больше чем за 20 ходов: иначе десятки телепортаций Архимага
+        // перевешивают всё остальное, и компьютер «гуляет» одной фигурой (у ферзя в центре — до 27 ходов,
+        // поэтому порог не ниже 20: при 12 компьютер переставал ценить активность ферзей и ладей)
+        const per = new Map();
+        for (const a of all) if (a.from) { const k = a.from[0] * 8 + a.from[1]; per.set(k, (per.get(k) || 0) + 1); }
+        let mob = all.extra || 0; for (const n of per.values()) mob += Math.min(n, 20);
+        w += mob * 0.025;
+      } else w += (all.length + (all.extra || 0)) * 0.025;
+      // несколько стрелков на перезарядке одновременно — сторона на ход почти без защиты
+      if (O.cdCluster && cd >= 2) w -= (cd - 1) * 0.2;
+      // лидер, который не берёт ходом (Эльфийская королева), беззащитен перед подошедшей вплотную фигурой
+      if (O.leaderMelee && L && G.def(L.p).meleeless) {
+        for (const [dx, dy] of FC.ALL8) { const n = G.at(L.x + dx, L.y + dy); if (n && n.owner !== s && !(n.infBy && n.infBy.side === s)) w -= 0.35; }
+      }
       if (box && s === side) box.caps = all.filter(a => isGain(G, a));
+      // Орки: угрозы двойного взятия (две вражеские фигуры одним ходом, в т.ч. шах лидеру вторым взятием),
+      // и прикрытие Шамана своими фигурами
+      if (G.players[s].faction === 'orcs') {
+        let dbl = 0;
+        for (const a of all) if (a.hits && a.hits.length === 2) dbl++;
+        w += Math.min(dbl, 4) * 0.12;
+        if (L) {
+          let guard = 0;
+          for (const [dx, dy] of FC.ALL8) { const n = G.at(L.x + dx, L.y + dy); if (n && n.owner === s && !n.infBy) guard++; }
+          w += Math.min(guard, 3) * 0.1;
+        }
+      }
       // безопасность лидера: сколько соседних клеток бьёт соперник
       if (L && !F.noCheck) {
         const T = G.threatSquares(1 - s);
@@ -265,7 +300,9 @@
 
   // ход внутри поиска: выполнить, разрешить отложенные выборы, проверить, не остался ли свой лидер под ударом
   function makeMove(G, a, side) {
+    const kb = G.fieldsOn ? G.kingSpots() : null;
     a.apply(G);
+    if (kb && G.winner == null && G.kingEnteredField(kb)) return false;   // король не может войти в подавляющее поле
     if (G.winner == null) G.checkEdges();
     let p, g = 0;
     while (G.winner == null && (p = G.nextPending()) && g++ < 10) G.resolvePending(resolve(G, p));
@@ -296,6 +333,7 @@
       if (S.killers[ply] && S.killers[ply].includes(k)) s += 500;
       s += Math.min(200, S.history.get(k) || 0);
       if (a.merge) s += 40;
+
     }
     return s;
   }
@@ -317,7 +355,7 @@
       }
     }
     // возрождение Короля демонов и другие особые случаи — через полную проверку правил
-    const acts = G.players[side].reviveDue ? G.allActions(side) : rawActs(G, side);
+    const acts = G.players[side].reviveDue ? G.allActions(side).filter(a => !a.free) : rawActs(G, side);
     const sc = acts.map(a => ({ a, s: (ttMove && moveKey(a) === ttMove ? 1e6 : 0) + orderScore(G, a, S, ply) }));
     sc.sort((u, v) => v.s - u.s);
     // ширина перебора: все взятия + лучшие спокойные ходы (чем глубже, тем уже)
@@ -418,19 +456,32 @@
     // таблица позиций и оценок сохраняется между ходами (позиции повторяются), пока не разрастётся
     if (SHARED.tt.size > 150000) SHARED.tt.clear();
     if (SHARED.ev.size > 100000) SHARED.ev.clear();
-    // мягкий предел: новую глубину начинаем, только если не прошло budgetMs; жёсткий — вдвое больше
-    const t0 = now();
-    const S = { deadline: t0 + budgetMs * 2, nodes: 0, tt: SHARED.tt, ev: SHARED.ev, killers: [], history: new Map() };
+    // Время: жёсткий предел — budgetMs + до 1 с (при 9 с — не больше 10 с на ход). Новую глубину начинаем, только если
+    // прошло меньше половины бюджета: следующая глубина обычно в 3–5 раз дольше предыдущей.
+    // Глубину 2 (свой ход + любой ответ соперника) досчитываем всегда — иначе компьютер не видит даже мата в 1 ход
+    // (так «зевала» Хтонь с её десятками «Искажений» при малом времени): на неё даётся до 3 бюджетов, но не больше 2,5 с сверх обычного.
+    const legacy = !!FC.AI.legacyTime;                               // прежний учёт времени — только для сравнения версий
+    const t0 = now(), hardSpan = legacy ? budgetMs * 2 : budgetMs + Math.min(1000, budgetMs * 0.5);
+    const S = { deadline: t0 + (legacy ? hardSpan : Math.max(hardSpan, Math.min(budgetMs * 3, budgetMs + 2500))), nodes: 0, tt: SHARED.tt, ev: SHARED.ev, killers: [], history: new Map() };
+    // «Мастер» (5) считает глубже, если хватает времени
+    if (maxDepth >= 5 && !legacy) maxDepth = Math.max(maxDepth, FC.AI.masterMax || 5);
+    const soft = legacy ? budgetMs : budgetMs * 0.5;
     const s0 = G.snapshot(), turn0 = G.turn;
     const order = R.map(r => ({ a: r.a, s: r.s, v: -Infinity }));
-    let best = order[0].a, done = 0;
+    let best = order[0].a, done = 0, bestV = null, top = [];
     const ahead = material(G, owner) - material(G, 1 - owner);
+    // Хтонь: «Искажений» у корня бывает 80 и больше. Глубже 1 полухода считаем только лучшие из них
+    // (по оценке прошлой глубины) — иначе даже глубина 2 занимает больше секунды и мат в 1 ход остаётся незамеченным
+    const ROOT_SHIFTS = 24;
+    let alpha = -Infinity, bestHere = null, firstDone = false;
     try {
       G.turn = owner;
       for (let depth = 1; depth <= maxDepth; depth++) {
-        if (depth > 2 && now() > t0 + budgetMs) break;
-        let alpha = -Infinity, bestHere = null, i = 0;
+        if (depth > 2 && now() > t0 + soft) break;
+        alpha = -Infinity; bestHere = null; firstDone = false;
+        let i = 0, shifts = 0;
         for (const o of order) {
+          if (!legacy && depth >= 2 && o.a.line && !(o.a === best) && ++shifts > ROOT_SHIFTS) continue;
           const snap = G.snapshot(), gain = isGain(G, o.a);
           let v;
           try {
@@ -457,22 +508,29 @@
           // быстрая оценка влияет только на порядок перебора на следующей глубине
           o.v = v + o.s * 0.0005;
           if (v > alpha) { alpha = v; bestHere = o.a; }
+          firstDone = true;
         }
-        if (bestHere) { best = bestHere; done = depth; }
+        if (bestHere) { best = bestHere; done = depth; bestV = alpha; }
+        if (depth >= 2) S.deadline = Math.min(S.deadline, t0 + hardSpan);   // запас на глубину 2 больше не нужен
         order.sort((u, v) => v.v - u.v);                             // лучшие варианты — первыми на следующей глубине
+        // для объяснения хода: лучшие кандидаты этой глубины (у всех, кроме первого, оценка — лишь верхняя граница)
+        if (bestHere) top = order.slice(0, 4).filter(o => o.v > -WIN * 2).map(o => ({ label: o.a.label, from: o.a.from, x: o.a.x, y: o.a.y, v: Math.round(o.v * 100) / 100 }));
         for (const o of order) o.v = -Infinity;
         if (alpha >= WIN - 50) break;                                // найден форсированный выигрыш
       }
     } catch (e) {
       if (!(e instanceof Timeout)) throw e;                          // время вышло — берём лучший ход последней полной глубины
+      // …или недосчитанной: первым на ней идёт прежний лучший ход, и если он (или найденный лучше) уже точно оценён,
+      // эта оценка надёжнее прошлой глубины (так компьютер замечает, что прежний лучший ход ведёт под мат)
+      if (!legacy && firstDone && bestHere && alpha > -WIN / 2) { best = bestHere; bestV = alpha; done += 0.5; }
     } finally { G.restore(s0); G.turn = turn0; }
-    FC.AI.last = { depth: done, nodes: S.nodes };
+    FC.AI.last = { depth: done, nodes: S.nodes, score: bestV, top, ms: Math.round(now() - t0) };
     return best;
   }
 
   /* Отложенные выборы (клетка призыва Импа и т. п.): ближе к вражескому лидеру */
   function resolve(G, pend) {
-    if (pend.kind === 'options') return pend.options[0];
+    if (pend.kind === 'options') return pend.options[pend.aiPick || 0];
     const L = G.leader(1 - pend.owner);
     if (!L) return pend.cells[0];
     let best = pend.cells[0], bd = 99;
@@ -510,16 +568,58 @@
     });
   }
 
+  /* Компьютер не знает, какая Великая устрица Рыболюдей настоящая: думает в позиции, где настоящей
+     назначена случайная из трёх, а потом находит то же действие в настоящей позиции. */
+  function hidden(G, owner, fn) {
+    const os = FC.oysterSecret ? FC.oysterSecret(G, 1 - owner) : null;
+    if (!os || os.length < 2) return fn();
+    const real = os.find(p => p.type === 'oyster'), pick = os[Math.floor(Math.random() * os.length)];
+    if (!real || pick === real) return fn();
+    const s0 = G.snapshot();
+    let a;
+    try {
+      real.type = 'oyster_ill'; real.illusion = true;
+      pick.type = 'oyster'; delete pick.illusion;
+      // подводные фигуры хранятся копиями в players — меняем и там
+      for (const u of G.players[1 - owner].under || []) {
+        if (u.p.id === real.id) { u.p.type = 'oyster_ill'; u.p.illusion = true; }
+        else if (u.p.id === pick.id) { u.p.type = 'oyster'; delete u.p.illusion; }
+      }
+      a = fn();
+    } finally { G.restore(s0); }
+    if (!a) return a;
+    const key = b => [b.kind, b.x, b.y, String(b.from), b.label].join('|');
+    // в угаданной позиции ход мог быть допустим, а в настоящей — нет (король встаёт рядом с настоящей устрицей):
+    // тогда думаем без догадки
+    return G.allActions(owner).find(b => key(b) === key(a)) || fn();
+  }
+
+  // действия, не тратящие ход (откат Галларцев, лишний прыжок Хомяка): решает сама фракция
+  function freeFirst(G, owner) {
+    const F = G.faction(owner);
+    if (!F.aiFree || G.queue.length) return null;
+    try { return F.aiFree(G, owner); } catch (e) { return null; }
+  }
   FC.AI = {
     hasAnyMove,
     depth: 5,                 // 1 — быстрая оценка на 1 ход; 3 и 5 — поиск на столько полуходов вперёд
-    budgetMs: 3000,           // новую глубину начинаем не позже 3 с; жёсткий предел — 6 с на ход
+    // ВРЕМЕННО (проверка): 9 с на ход, жёсткий предел — 10 с (было 3 с, не больше 6 с)
+    budgetMs: 9000,
+    masterMax: 8,             // «Мастер» углубляется до 8 полуходов, пока хватает времени
+    // улучшения оценки позиции (можно выключить для сравнения со старой версией)
+    opts: { mobCap: true, cdCluster: true, leaderMelee: true },
+    // очистить запомненные позиции и оценки (нужно при смене opts — оценки становятся другими)
+    reset() { SHARED.tt.clear(); SHARED.ev.clear(); },
     rank, dwarfPlan, evaluate, resolve, chooseAsync, think,
+    // уровень «Новичок»: лучший ход по невнимательной оценке на 1 ход (опасность для своих фигур не учитывается)
+    chooseCareless(G, owner) { return freeFirst(G, owner) || hidden(G, owner, () => { const R = rank(G, owner, true); return R.length ? R[0].a : null; }); },
     choose(G, owner) {
-      const R = rank(G, owner);
-      if (!R.length) return null;
-      if (FC.AI.depth < 3 || R[0].s >= WIN / 2) return R[0].a;
-      return think(G, owner, FC.AI.depth, FC.AI.budgetMs) || R[0].a;
+      return freeFirst(G, owner) || hidden(G, owner, () => {
+        const R = rank(G, owner);
+        if (!R.length) return null;
+        if (FC.AI.depth < 3 || R[0].s >= WIN / 2) return R[0].a;
+        return think(G, owner, FC.AI.depth, FC.AI.budgetMs) || R[0].a;
+      });
     }
   };
 })((typeof window !== 'undefined' ? window : globalThis).FC);

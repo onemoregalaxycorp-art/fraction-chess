@@ -3,7 +3,9 @@
    От лица ферзя бота (или фигуры, которая заменяет ферзя во фракции: Вождь орды, Король демонов, Лич)
    объясняет: как ходит фигура, что произошло этим ходом, какие комбинации использованы и зачем. */
 (function (FC) {
-  const V = (G, q) => { const d = G.def(q); return d.royal ? 100 : FC.VALUE[d.cls]; };
+  // ценность фигуры; иллюзия Великой устрицы оценивается как лидер — подсказки не выдают, какая настоящая
+  const PV = d => d.value != null && !d.royalLook ? d.value : FC.VALUE[d.cls];
+  const V = (G, q) => { const d = G.def(q); return d.royal || d.royalLook ? 100 : PV(d); };
   const nm = t => FC.PIECES[t].name;
   const short = s => (s || '').replace(/\s+/g, ' ').trim();
   // разные формулировки, чтобы похожие ходы не объяснялись одними и теми же словами
@@ -105,7 +107,7 @@
     if (s.win || s.mate) why.push('<b>Это победа!</b> ' + (s.mate ? 'Мат: твоему лидеру некуда уйти.' : 'Твой лидер уничтожен.'));
     if (s.stalemate) why.push('Пат: у тебя не остаётся ни одного допустимого хода — а по нашим правилам поставивший пат проигрывает, так что это твоя победа.');
     if (enemyLost.length) {
-      const pts = enemyLost.reduce((t, b) => t + (FC.PIECES[b.type].royal ? 0 : FC.VALUE[FC.PIECES[b.type].cls]), 0);
+      const pts = enemyLost.reduce((t, b) => t + (FC.PIECES[b.type].royal || FC.PIECES[b.type].royalLook ? 0 : PV(FC.PIECES[b.type])), 0);
       why.push(`Забираю твою фигуру ${list(enemyLost.map(b => who(G, b)))} — это ${pts} оч. материала${ptsHint ? ' (пешка = 1, конь и слон = 3, ладья = 5, ферзь = 9)' : ''}.`);
       ptsHint = false;
       if (enemyLost.length >= 2) combo.push('<b>Двойное взятие</b>: две фигуры одним ходом — они стояли на одной линии.');
@@ -126,7 +128,7 @@
     if (tg.length >= 2) combo.push(`<b>Вилка</b>: отсюда «${d.name}» нападает сразу на ${list(tg.slice(0, 3).map(t => `«${G.def(t.p).name}» (${FC.sq(t.x, t.y)})`))} — ${tg.length === 2 ? 'обе фигуры' : 'всех'} не спасти.`);
     else if (tg.length === 1 && !enemyLost.length) why.push(`Нацеливаюсь на твою фигуру «${G.def(tg[0].p).name}» на ${FC.sq(tg[0].x, tg[0].y)}.`);
     if (s.moverAttacked && !d.royal && !s.win) {
-      const got = enemyLost.reduce((t, b) => t + FC.VALUE[FC.PIECES[b.type].cls], 0), mv = FC.VALUE[d.cls];
+      const got = enemyLost.reduce((t, b) => t + PV(FC.PIECES[b.type]), 0), mv = PV(d);
       why.push(!enemyLost.length ? 'Рискую: здесь фигуру могут взять — посмотрим, заметишь ли.'
         : got > mv ? 'Мою фигуру могут взять в ответ, но я уже забрал больше — размен в мою пользу.'
         : got === mv ? 'Мою фигуру могут взять в ответ — это равный размен.' : 'Мою фигуру могут взять в ответ — размен невыгодный, но так я ослабляю твою защиту.');
@@ -183,7 +185,7 @@
     else if (enemyLost.length) out.push(`Ты забрал мою фигуру «${nm(enemyLost[0].type)}».`);
     if (s.check) out.push('Шах моему лидеру — неплохо!');
     if (s.moverAttacked && !s.md.royal) {
-      const v = FC.VALUE[s.md.cls];
+      const v = PV(s.md);
       out.push(enemyLost.length && FC.VALUE[FC.PIECES[enemyLost[0].type].cls] >= v ? 'Я могу взять твою фигуру в ответ, но размен равный.'
         : `Осторожно: твой ${s.md.name} теперь стоит под ударом.`);
     }

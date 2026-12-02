@@ -23,7 +23,7 @@ static class Launcher
     static readonly Dictionary<string, string> Mime = new Dictionary<string, string> {
         { ".html", "text/html; charset=utf-8" }, { ".js", "text/javascript; charset=utf-8" },
         { ".css", "text/css; charset=utf-8" }, { ".md", "text/plain; charset=utf-8" },
-        { ".glb", "model/gltf-binary" }, { ".json", "application/json" }, { ".png", "image/png" }
+        { ".glb", "model/gltf-binary" }, { ".json", "application/json" }, { ".png", "image/png" }, { ".mp3", "audio/mpeg" }, { ".wav", "audio/wav" }, { ".webm", "audio/webm" }
     };
 
     [STAThread]

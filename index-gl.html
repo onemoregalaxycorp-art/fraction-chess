@@ -17,19 +17,22 @@
   <link rel="stylesheet" href="css/gl.css">
   <link rel="stylesheet" href="css/hud.css">
   <link rel="stylesheet" href="css/mobile.css">
+  <link rel="stylesheet" href="css/talk.css">
 </head>
 <body class="view3d viewgl">
   <div id="rotate"><div class="ph"></div><div>Поверните телефон горизонтально</div></div>
   <div id="setup" class="screen">
+    <div class="menu-board" aria-hidden="true"></div>
     <h1>FRACTION CHESS</h1>
     <p class="sub">v0.3 · поле боя с 3D-моделями</p>
-    <div class="setup-grid">
+    <div class="setup-grid has-vs">
       <div class="pcard">
         <h3>Белые · Игрок 1</h3>
         <select id="f0"></select>
         <label class="chk"><input type="checkbox" id="ai0"> Управляет компьютер</label>
         <div class="fdesc" id="fd0"></div>
       </div>
+      <div class="vs" aria-hidden="true">VS</div>
       <div class="pcard">
         <h3>Чёрные · Игрок 2</h3>
         <select id="f1"></select>
@@ -40,6 +43,12 @@
     <button id="startBtn" class="big">Бросить монету и начать</button>
     <div class="tutorRow"><button id="onlineBtn" class="big">🌐 Онлайн-игра<small>с другом на разных устройствах — по ссылке или коду комнаты</small></button></div>
     <div class="tutorRow"><button id="tutorBtn" class="big">🎓 Обучение с ботом<small>вы — Белые (Игрок 1), бот — Чёрные; его ферзь объясняет каждый ход</small></button></div>
+    <div class="tlevel"><span>Сложность бота в обучении:</span>
+      <label><input type="radio" name="tutorLevel" data-set="tutorLevel" value="1"> Лёгкий <small>думает на 1 ход вперёд</small></label>
+      <label><input type="radio" name="tutorLevel" data-set="tutorLevel" value="3"> Средний <small>на 3 хода</small></label>
+      <label><input type="radio" name="tutorLevel" data-set="tutorLevel" value="5"> Сложный <small>на 5 ходов</small></label></div>
+    <div class="tutorRow"><button id="unlockBtn" class="big">🔓 Открытие фракций<small>победите фракцию — и сможете играть за неё</small></button>
+      <button id="openAllBtn">🔓 Открыть все фракции</button></div>
     <p><button class="cardsBtn">📖 Справочник фигур</button> <a class="viewlink" href="index3d.html">Упрощённый 3D-вид →</a> <a class="viewlink" href="index.html">2D-вид →</a></p>
     <p class="hint">Цель — поставить мат вражескому лидеру. 1-е нажатие на фигуру — обычные ходы, 2-е — особые способности.</p>
   </div>
@@ -97,6 +106,9 @@
         </nav>
         <div id="setPane">
           <section data-sec="screen">
+            <h4>Язык</h4>
+            <label class="sopt col">Язык интерфейса<select id="langSel" data-noi18n><option value="ru">Русский</option><option value="en">English</option></select></label>
+            <p class="shint">Реплики персонажей и объяснения бота-учителя пока остаются на русском.</p>
             <h4>2D-карта</h4>
             <label class="sopt"><input type="checkbox" data-set="mm"> Показывать 2D-карту</label>
             <label class="sopt col">Прозрачность: <b data-out="mmOp"></b><input type="range" min="20" max="100" step="5" data-set="mmOp"></label>
@@ -107,6 +119,12 @@
             <p class="shint">Ходы записываются клетками, как в шахматах: e2-e4 — ход, e4xd5 — взятие, e2→e5 — выстрел, @c3 — призыв, e1* — способность, ~2← — сдвиг линии.</p>
             <h4>Подсказки</h4>
             <label class="sopt"><input type="checkbox" data-set="tips"> Подсказка при наведении на клетку</label>
+            <h4>Звуки</h4>
+            <label class="sopt"><input type="checkbox" data-set="sfx"> Звуки ходов, взятий, шаха и конца партии</label>
+            <label class="sopt col">Громкость: <b data-out="sfxVol"></b><input type="range" min="0" max="100" step="5" data-set="sfxVol"></label>
+            <h4>Музыка</h4>
+            <label class="sopt"><input type="checkbox" data-set="music"> Фоновая мелодия</label>
+            <label class="sopt col">Громкость: <b data-out="musicVol"></b><input type="range" min="0" max="100" step="5" data-set="musicVol"></label>
           </section>
           <section data-sec="camera" hidden>
             <h4>Режим камеры</h4>
@@ -165,9 +183,13 @@
             <h4>Сила компьютера</h4>
             <label class="sopt"><input type="radio" name="aiDepth" data-set="aiDepth" value="1"> Обычная — думает на 1 ход (быстро)</label>
             <label class="sopt"><input type="radio" name="aiDepth" data-set="aiDepth" value="3"> Сильная — просчитывает 3 полухода вперёд</label>
-            <label class="sopt"><input type="radio" name="aiDepth" data-set="aiDepth" value="5"> Мастер — просчитывает 5 полуходов вперёд (свой ход, ответ, свой, ответ, свой) и доигрывает размены</label>
+            <label class="sopt"><input type="radio" name="aiDepth" data-set="aiDepth" value="5"> Мастер — просчитывает от 5 до 8 полуходов вперёд (пока хватает времени, до 10 с на ход) и доигрывает размены</label>
             <h4>Пауза перед ходом компьютера</h4>
             <label class="sopt col"><select data-set="aiPause"><option value="300">Короткая</option><option value="700">Обычная</option><option value="1500">Длинная</option></select></label>
+            <h4>Реплики персонажей</h4>
+            <label class="sopt"><input type="checkbox" data-set="talk"> Персонажи фракций комментируют партию (в обучении — всегда)</label>
+            <h4>Открытие фракций</h4>
+            <label class="sopt"><input type="checkbox" data-set="allOpen"> Все фракции открыты (без боёв за открытие — для проверки)</label>
           </section>
           <section data-sec="control" hidden>
             <h4>Выбор фигуры</h4>
@@ -223,6 +245,13 @@
   <div id="tip" class="hidden"></div>
 
   <script>window.FC = { VIEW: 'gl' };</script>
+  <script src="js/i18n.js"></script>
+  <script src="js/i18n/en-names.js"></script>
+  <script src="js/i18n/en-engine.js"></script>
+  <script src="js/i18n/en-f1.js"></script>
+  <script src="js/i18n/en-f2.js"></script>
+  <script src="js/i18n/en-f3.js"></script>
+  <script src="js/i18n/en-ui.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/factions/humans.js"></script>
   <script src="js/factions/orcs.js"></script>
@@ -231,9 +260,17 @@
   <script src="js/factions/dwarves.js"></script>
   <script src="js/factions/elves.js"></script>
   <script src="js/factions/chthon.js"></script>
+  <script src="js/factions/angels.js"></script>
+  <script src="js/factions/fishfolk.js"></script>
+  <script src="js/factions/gallars.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/tutor.js"></script>
+  <script src="js/talk.js"></script>
+  <script src="js/characters.js"></script>
+  <script src="js/reactions.js"></script>
+  <script src="js/scenes.js"></script>
   <script src="js/net.js"></script>
+  <script src="js/sfx.js"></script>
   <script src="js/ui.js"></script>
   <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
   <script type="module" src="js/gl/board3d.js"></script>

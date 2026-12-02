@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Выстрелы: образец и новый звук</title>
+<style>
+body{font:16px system-ui,sans-serif;background:#16131a;color:#eee;max-width:780px;margin:24px auto;padding:0 16px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid #3a3340;border-radius:10px;margin:10px 0}
+.row .t{flex:1 1 260px}.row small{color:#aaa;display:block}
+button{background:#2a2430;color:#eee;border:1px solid #5a4e66;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:15px}
+button.new{border-color:#2dd4bf;color:#99f6e4}
+</style></head><body>
+<h1 style="font-weight:500">Выстрелы: образец и новый звук</h1>
+<p>«Образец» — присланный файл, «Новый» — звук игры по этому образцу (раунд 4), «Старый» — то, что было до этого.</p>
+<div id="list"></div>
+<script src="../js/sfx.js"></script>
+<script>
+// [кто стреляет, образец, новый, старый]
+const R = [
+  ['Орки — молния', 'lightning_flash.mp3', 'shot_lightning4', 'shot_lightning', 'lightning_thunder.mp3'],
+  ['Люди — свет', 'magic_flash.mp3', 'shot_light4', 'shot_light'],
+  ['Архимаг и Королева эльфов — магия', 'ice_arrow.mp3', 'shot_magic4', 'shot_magic'],
+  ['Демоны — лазер', 'arrow.mp3', 'shot_laser4', 'shot_laser'],
+];
+let cur = null;
+const playFile = f => { if (cur) cur.pause(); cur = new Audio('../voice-samples/refs/' + f); cur.play(); };
+const list = document.getElementById('list');
+for (const [who, smp, nw, old, smp2] of R) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<div class="t">${who}<small>образец: ${smp}${smp2 ? ' и ' + smp2 : ''}</small></div>`;
+  const b = (txt, cls, fn) => { const x = document.createElement('button'); x.textContent = txt; if (cls) x.className = cls; x.onclick = fn; d.appendChild(x); };
+  b('▶ Образец', '', () => playFile(smp));
+  if (smp2) b('▶ Образец 2', '', () => playFile(smp2));
+  b('▶ Новый', 'new', () => { if (cur) cur.pause(); FC.Sfx.play(nw); });
+  b('▶ Старый', '', () => { if (cur) cur.pause(); FC.Sfx.play(old); });
+  list.appendChild(d);
+}
+</script>
+</body></html>

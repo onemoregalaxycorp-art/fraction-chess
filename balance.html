@@ -20,6 +20,9 @@ input{width:60px;background:#222;color:#fff;border:1px solid #555}button{padding
   <script src="js/factions/dwarves.js"></script>
   <script src="js/factions/elves.js"></script>
   <script src="js/factions/chthon.js"></script>
+  <script src="js/factions/angels.js"></script>
+  <script src="js/factions/fishfolk.js"></script>
+  <script src="js/factions/gallars.js"></script>
 <script src="js/ai.js"></script>
 <script>
 FC.AI.depth = 1;   // массовые партии — быстрая оценка на 1 ход (поиск вперёд проверяется отдельными тестами)
@@ -50,7 +53,8 @@ function playOne(f0, f1, lim) {
     while (G.winner == null && (p = G.nextPending()) && g++ < 20) G.resolvePending(FC.AI.resolve(G, p));
     G.queue = [];
     G.history = []; G.future = [];
-    if (G.winner == null) G.endTurn();
+    if (G.winner == null && a.free) { G.checkNoMoves(G.turn); ply--; }   // действие, не тратящее ход (Галларцы)
+    else if (G.winner == null) G.endTurn();
   }
   let winner = G.winner, how = 'mate';
   if (winner === -1) {

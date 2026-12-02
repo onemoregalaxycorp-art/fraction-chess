@@ -52,6 +52,8 @@ h1 { font-size: 52px; letter-spacing: 6px; margin: 0; color: #fbbf24; text-shado
 .cell.light { background: #d9c7a3; }
 .cell.dark { background: #8a6a48; }
 .cell.cursed { box-shadow: inset 0 0 0 200px #6d28d955; }
+.cell.last-from { box-shadow: inset 0 0 0 200px #facc1530; }
+.cell.last-to { box-shadow: inset 0 0 0 200px #facc1555, inset 0 0 0 3px #fde04799; }
 .cell .curse { position: absolute; right: 3px; top: 1px; font-size: 13px; color: #e9d5ff; text-shadow: 0 0 4px #000; z-index: 3; }
 .cell .rk, .cell .fl { position: absolute; font-size: 11px; font-weight: 700; color: #0007; z-index: 1; }
 .cell .rk { left: 3px; top: 2px; } .cell .fl { right: 4px; bottom: 1px; }
@@ -102,6 +104,8 @@ h1 { font-size: 52px; letter-spacing: 6px; margin: 0; color: #fbbf24; text-shado
 .sw.k-move { background: #22c55e; } .sw.k-capture { background: #ef4444; } .sw.k-ranged { background: #f97316; }
 .sw.k-summon { background: #a855f7; border-radius: 3px; } .sw.k-revive { background: #14b8a6; border-radius: 3px; }
 .sw.k-convert { background: #7c3aed; border: 2px solid #c084fc; } .sw.k-special { background: #3b82f6; transform: rotate(45deg); border-radius: 2px; }
+.sw.k-last { background: #facc1588; border: 2px solid #fde047; border-radius: 3px; }
+#legend.empty { display: none; }
 .sw.k-stolen { border: 2px dotted #ec4899; } .sw.k-block { background: #6b7280; } .sw.k-pending { background: #fbbf24; border-radius: 3px; }
 .sw.cursedsw { background: #6d28d9; color: #fff; font-size: 10px; text-align: center; line-height: 14px; border-radius: 3px; }
 .panel, .pcard2 { background: #1b2030; border: 1px solid #343c52; border-radius: 10px; padding: 10px 14px; }
@@ -216,3 +220,163 @@ button:disabled { opacity: .45; cursor: default; }
 .onl-wait { animation: onlPulse 1.6s ease-in-out infinite; }
 @keyframes onlPulse { 50% { opacity: .45; } }
 .netme { color: #4ade80; }
+
+/* Рыболюди: подводная фигура и окаменевшая */
+.piece.sub, .unit.sub { opacity: .35; filter: saturate(.6) blur(.4px); z-index: 1; }
+.piece.stone, .unit.stone { filter: grayscale(1) brightness(.85); }
+/* «Обозримое будущее» Архонта Галларцев: кольцо — клетка «куда», точка — «откуда» */
+.fore { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.fore.to { box-shadow: inset 0 0 0 3px var(--fc); border-radius: 2px; }
+.fore:not(.to)::after { content: ''; position: absolute; left: 50%; top: 50%; width: 24%; height: 24%; transform: translate(-50%, -50%); border-radius: 50%; background: var(--fc); opacity: .85; }
+
+/* ---- выбор фракции: окно с артом лидера ---- */
+#f0, #f1 { display: none; }               /* список остаётся для логики игры, на экране — окно фракции */
+.fdesc.fwin { --fc: #f59e0b; position: relative; display: grid; grid-template-columns: 150px 1fr; gap: 0 14px; min-height: 230px;
+  border: 1px solid var(--fc); border-left-width: 1px; padding: 0; border-radius: 12px; overflow: hidden;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--fc) 28%, #11141d) 0%, #11141d 55%);
+  box-shadow: 0 0 0 1px #0006 inset, 0 6px 22px color-mix(in srgb, var(--fc) 25%, transparent); }
+.fw-art { grid-row: 1 / 3; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; position: relative;
+  background: radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--fc) 55%, transparent), transparent 70%); }
+.fw-art img { width: 100%; height: 100%; max-height: 240px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 4px 10px #000a); transition: transform .2s; }
+.fw-art:hover img { transform: scale(1.04); }
+.fw-glyph { font-size: 90px; line-height: 1; margin: auto; color: var(--fc); text-shadow: 0 4px 16px #000; }
+.fw-body { padding: 12px 12px 0 0; }
+.fw-name { font-size: 21px; font-weight: 700; letter-spacing: .5px; color: var(--fc); text-shadow: 0 2px 8px #000a; }
+.fw-lead { font-size: 12px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 1px; }
+.fw-body p { margin: 8px 0 0; font-size: 13.5px; line-height: 1.35; color: #e5e7eb; }
+.fw-body p.small { color: #9ca3af; font-size: 11.5px; }
+.fw-nav { display: flex; gap: 6px; padding: 10px 12px 10px 0; align-self: end; }
+.fw-nav button { padding: 4px 10px; background: #0008; border-color: color-mix(in srgb, var(--fc) 60%, #4b5568); }
+.fw-nav .fw-all { flex: 1; }
+.fw-nav .fw-prev, .fw-nav .fw-next { font-size: 18px; line-height: 1; padding: 3px 12px; }
+#facPicker .fp-box { background: #161a26; border: 1px solid #4b5568; border-radius: 16px; padding: 18px 22px; max-width: 920px; width: calc(100vw - 30px);
+  max-height: calc(100vh - 30px); overflow-y: auto; box-shadow: 0 20px 60px #000c; text-align: center; }
+#facPicker h2 { margin: 0 0 14px; font-size: 20px; }
+.fp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.fp-card { --fc: #f59e0b; position: relative; padding: 0 0 8px; border: 1px solid color-mix(in srgb, var(--fc) 70%, #000); border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fc) 35%, #11141d), #11141d 75%); transition: transform .15s, box-shadow .15s; }
+.fp-card:hover { background: linear-gradient(180deg, color-mix(in srgb, var(--fc) 50%, #11141d), #11141d 75%); transform: translateY(-3px); box-shadow: 0 8px 20px color-mix(in srgb, var(--fc) 35%, transparent); }
+.fp-card.cur { outline: 3px solid var(--fc); outline-offset: -3px; }
+.fp-art { height: 150px; display: flex; align-items: flex-end; justify-content: center; }
+.fp-art img { height: 100%; width: 100%; object-fit: contain; object-position: bottom; filter: drop-shadow(0 4px 8px #000a); }
+.fp-art .fw-glyph { font-size: 70px; }
+.fp-name { font-weight: 700; color: var(--fc); margin-top: 6px; font-size: 14px; text-shadow: 0 2px 6px #000; }
+.fp-card.locked .fp-art img, .fp-card.locked .fp-art .fw-glyph { filter: grayscale(1) brightness(.45); }
+.fp-card.locked .fp-name { color: #9ca3af; }
+.fp-lock { position: absolute; top: 8px; left: 0; right: 0; font-size: 12px; color: #fde68a; text-shadow: 0 1px 4px #000; }
+#facPicker .fp-close { margin-top: 14px; }
+@media (max-width: 760px) { .fp-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-height: 560px) {
+  .fdesc.fwin { grid-template-columns: 96px 1fr; min-height: 150px; }
+  .fw-art img { max-height: 150px; }
+  .fw-name { font-size: 16px; }
+  .fw-body p { font-size: 11.5px; margin-top: 4px; }
+  .fw-body p.small { display: none; }
+  .fw-nav { padding: 6px 8px 6px 0; }
+  .fp-art { height: 95px; }
+  .fp-grid { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  #facPicker h2 { font-size: 16px; margin-bottom: 8px; }
+}
+
+/* ---- экран конца партии ---- */
+.modalbox.endbox { text-align: center; min-width: 420px; max-width: 560px; }
+.endbox .es-head h2 { margin: 0 0 4px; font-size: 30px; color: var(--fc); text-shadow: 0 0 18px color-mix(in srgb, var(--fc) 60%, transparent); }
+.endbox .es-head.draw h2 { color: #cbd5e1; text-shadow: none; }
+.endbox .es-reason { margin: 0 0 14px; color: #cbd5e1; }
+.endbox .es-sides { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0 10px; }
+.endbox .es-side { flex: 1; max-width: 190px; transition: opacity .3s; }
+.endbox .es-side.lost { opacity: .45; filter: grayscale(.7); }
+.endbox .es-art { width: 120px; height: 120px; margin: 0 auto 6px; border-radius: 50%; border: 3px solid var(--fc); overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--fc) 45%, #0b1220), #0b1220); display: flex; align-items: flex-end; justify-content: center; }
+.endbox .es-side.won .es-art { width: 150px; height: 150px; box-shadow: 0 0 28px color-mix(in srgb, var(--fc) 70%, transparent); animation: esGlow 2.2s ease-in-out infinite; }
+.endbox .es-art img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.endbox .es-art .fw-glyph { font-size: 64px; align-self: center; color: var(--fc); }
+.endbox .es-name { font-weight: 600; font-size: 14px; }
+.endbox .es-n { font-size: 13px; color: #94a3b8; }
+.endbox .es-vs { font-weight: 800; color: #64748b; font-size: 18px; }
+.endbox .es-quote { margin: 8px auto 12px; max-width: 440px; font-style: italic; color: #e2e8f0; font-size: 16px; line-height: 1.4; }
+.endbox .es-quote cite { display: block; font-style: normal; font-size: 12px; color: #94a3b8; margin-top: 4px; }
+.endbox .es-stats { display: flex; justify-content: center; gap: 22px; font-size: 14px; color: #cbd5e1; margin-bottom: 6px; }
+.endbox #modalBtns { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+.endbox #modalBtns button { text-align: center; border-left-width: 1px; }
+@keyframes esGlow { 50% { box-shadow: 0 0 42px color-mix(in srgb, var(--fc) 90%, transparent); } }
+@media (max-width: 520px) {
+  .modalbox.endbox { min-width: 0; }
+  .endbox .es-art { width: 84px; height: 84px; }
+  .endbox .es-side.won .es-art { width: 104px; height: 104px; }
+}
+.modalbox.endbox { max-height: 94vh; overflow-y: auto; box-sizing: border-box; }
+@media (max-height: 520px) {
+  .modalbox.endbox { padding: 12px 18px; }
+  .endbox .es-head h2 { font-size: 22px; }
+  .endbox .es-reason { margin-bottom: 6px; }
+  .endbox .es-art { width: 70px; height: 70px; }
+  .endbox .es-side.won .es-art { width: 86px; height: 86px; }
+  .endbox .es-quote { margin: 4px auto 6px; font-size: 14px; }
+  .endbox #modalBtns { margin-top: 8px; }
+}
+
+/* ===== меню: атмосфера, «VS», цвет фракции, шрифт заголовков ===== */
+:root { --title-font: "Cinzel", "Trajan Pro", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; }
+/* фон: тёплое свечение сверху, тёмные края и доска, уходящая вдаль */
+#setup { position: relative; isolation: isolate; }
+#setup::before { content: ''; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 45% at 50% 0%, #f59e0b2e, transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 45%, #05060acc 100%),
+    linear-gradient(180deg, #161a28 0%, #0d0f17 100%); }
+#setup .menu-board, #setup::after { pointer-events: none; }
+#setup::after { content: ''; position: fixed; left: 0; top: 0; width: 3px; height: 3px; border-radius: 50%; z-index: -1;
+  box-shadow: 32.7vw 15.1vh 0 0px #fbbf24, 32.7vw 115.1vh 0 1px #fbbf24, 10.2vw 58.3vh 0 0px #f59e0b, 10.2vw 158.3vh 0 0px #f59e0b, 43.5vw 7.0vh 0 1px #fbbf24, 43.5vw 107.0vh 0 0px #fbbf24, 6.8vw 56.5vh 0 1px #f59e0b, 6.8vw 156.5vh 0 1px #f59e0b, 58.1vw 6.2vh 0 0px #fb923c, 58.1vw 106.2vh 0 0px #fb923c, 5.6vw 85.8vh 0 0px #fde68a, 5.6vw 185.8vh 0 0px #fde68a, 54.0vw 57.1vh 0 0px #f59e0b, 54.0vw 157.1vh 0 1px #f59e0b, 57.0vw 18.8vh 0 1px #fbbf24, 57.0vw 118.8vh 0 1px #fbbf24, 7.2vw 6.0vh 0 0px #f59e0b, 7.2vw 106.0vh 0 1px #f59e0b, 53.1vw 77.7vh 0 1px #fb923c, 53.1vw 177.7vh 0 0px #fb923c, 36.4vw 24.8vh 0 1px #f59e0b, 36.4vw 124.8vh 0 0px #f59e0b, 9.0vw 30.0vh 0 0px #fb923c, 9.0vw 130.0vh 0 1px #fb923c, 45.0vw 60.9vh 0 0px #fbbf24, 45.0vw 160.9vh 0 1px #fbbf24, 42.0vw 75.7vh 0 0px #f59e0b, 42.0vw 175.7vh 0 0px #f59e0b, 4.8vw 66.8vh 0 0px #fde68a, 4.8vw 166.8vh 0 1px #fde68a, 35.3vw 49.7vh 0 0px #fb923c, 35.3vw 149.7vh 0 0px #fb923c, 93.6vw 47.4vh 0 0px #fbbf24, 93.6vw 147.4vh 0 1px #fbbf24, 69.7vw 64.7vh 0 0px #fb923c, 69.7vw 164.7vh 0 1px #fb923c, 38.8vw 66.9vh 0 0px #fbbf24, 38.8vw 166.9vh 0 0px #fbbf24, 17.5vw 11.7vh 0 0px #fbbf24, 17.5vw 111.7vh 0 0px #fbbf24, 13.7vw 24.8vh 0 0px #fb923c, 13.7vw 124.8vh 0 0px #fb923c, 17.3vw 40.2vh 0 0px #fde68a, 17.3vw 140.2vh 0 0px #fde68a, 85.7vw 27.8vh 0 0px #fb923c, 85.7vw 127.8vh 0 1px #fb923c, 87.7vw 95.8vh 0 0px #f59e0b, 87.7vw 195.8vh 0 0px #f59e0b, 15.8vw 65.9vh 0 0px #fbbf24, 15.8vw 165.9vh 0 1px #fbbf24, 18.9vw 28.2vh 0 0px #f59e0b, 18.9vw 128.2vh 0 1px #f59e0b, 37.2vw 56.6vh 0 1px #f59e0b, 37.2vw 156.6vh 0 1px #f59e0b, 94.1vw 65.5vh 0 0px #fbbf24, 94.1vw 165.5vh 0 1px #fbbf24; opacity: .55; animation: menuSparks 38s linear infinite; }
+@keyframes menuSparks { from { transform: translateY(0); } to { transform: translateY(-100vh); } }
+#setup > .menu-board { position: fixed; left: -25%; right: -25%; bottom: -8vh; height: 46vh; z-index: -1;
+  background: repeating-conic-gradient(#ffffff17 0 25%, transparent 0 50%) 0 0 / 110px 110px;
+  transform: perspective(420px) rotateX(58deg); transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 85%); mask-image: linear-gradient(to top, #000 10%, transparent 85%); }
+@media (prefers-reduced-motion: reduce) { #setup::after { animation: none; } }
+
+/* обе карточки одной высоты */
+.setup-grid.has-vs .pcard { display: flex; flex-direction: column; align-self: stretch; }
+.setup-grid.has-vs .pcard .fdesc { flex: 1; }
+
+/* «VS» между игроками */
+.setup-grid.has-vs { position: relative; }
+.setup-grid .vs { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); z-index: 2; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%;
+  background: radial-gradient(circle, #2a1606 0%, #0b0c12 75%); border: 2px solid #f59e0b; box-shadow: 0 0 22px #f59e0b88, 0 6px 18px #000c;
+  font-family: var(--title-font); font-size: 26px; font-weight: 700; letter-spacing: 2px; color: #fbbf24;
+  text-shadow: 0 0 12px #f59e0bcc, 0 2px 0 #7c2d12; user-select: none; }
+
+/* карточка игрока светится цветом своей фракции */
+.pcard.fac { border-color: color-mix(in srgb, var(--fc) 55%, #343c52);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fc) 25%, transparent) inset, 0 10px 40px color-mix(in srgb, var(--fc) 28%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fc) 10%, #1b2030), #1b2030 60%); transition: box-shadow .3s, border-color .3s; }
+
+/* второй игрок зеркально: портрет справа и смотрит на соперника */
+#fd1.fwin { grid-template-columns: 1fr 150px; background: linear-gradient(240deg, color-mix(in srgb, var(--fc) 28%, #11141d) 0%, #11141d 55%); }
+#fd1 .fw-art { grid-column: 2; grid-row: 1 / 3; }
+#fd1 .fw-body, #fd1 .fw-nav { grid-column: 1; }
+#fd1 .fw-body { padding: 12px 0 0 12px; }
+#fd1 .fw-nav { padding: 10px 0 10px 12px; }
+#fd1 .fw-art img { transform: scaleX(-1); }
+#fd1 .fw-art:hover img { transform: scaleX(-1) scale(1.04); }
+
+/* одна фракция у обоих: карточка чёрных темнее, чтобы стороны не путались */
+.setup-grid.same .pcard:last-child { background: linear-gradient(180deg, #0c0e15, #11141c 60%); }
+.setup-grid.same #fd1.fwin { background: linear-gradient(240deg, color-mix(in srgb, var(--fc) 14%, #07080c) 0%, #07080c 60%); }
+.setup-grid.same #fd1 .fw-art img { filter: drop-shadow(0 4px 10px #000a) brightness(.5) saturate(.7) contrast(1.1); }
+.setup-grid.same #fd1 .fw-art { background: radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--fc) 30%, transparent), transparent 70%); }
+
+/* шрифт заголовков: «книжный» с засечками, без загрузки из интернета */
+h1, h2, .pcard h3, .fw-name, .fp-name, #facPicker h2 { font-family: var(--title-font); }
+h1 { letter-spacing: 8px; }
+.pcard h3 { letter-spacing: 1px; font-weight: 600; }
+.fw-name { letter-spacing: 1px; }
+
+/* подпись на кнопке онлайн-игры — с новой строки, как у остальных */
+#onlineBtn small { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; }
+
+@media (max-height: 560px) {
+  #fd1.fwin { grid-template-columns: 1fr 96px; }
+  #fd1 .fw-body { padding: 8px 0 0 8px; } #fd1 .fw-nav { padding: 6px 0 6px 8px; }
+  .setup-grid .vs { font-size: 17px; width: 40px; height: 40px; }
+}

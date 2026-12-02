@@ -62,7 +62,7 @@
       const p = this.p;
       if (p.cooldown > 0) { this.note('⏳ Перезарядка: дальняя атака недоступна в этот ход (обычное перемещение разрешено).'); return null; }
       return this.add('ranged', tx, ty, label || 'Дальняя атака (фигура остаётся на месте)', g => {
-        g.capture(tx, ty, p, { ranged: true }); p.cooldown = 2;
+        g.capture(tx, ty, p, { ranged: true }); if (!g.def(p).noCooldown) p.cooldown = 2;
       });
     }
     slide(dirs, max, o) {
@@ -107,11 +107,20 @@
       // правила ничьей: троекратное повторение позиции и 50 ходов (каждой стороны) без взятий
       this.quietPlies = 0; this.irreversible = false; this.reps = {};
       this.winner = null; this.winReason = ''; this.nextId = 1;
+      // снимки начала каждого хода (Хронологический откат Галларцев); массив не меняется на месте — только заменяется
+      this.plySnaps = []; this.turnStartNo = 0;
+      this.fieldsOn = [f0, f1].some(f => FC.FACTIONS[f] && FC.FACTIONS[f].fields);
       for (const i of [0, 1]) {
         const F = FC.FACTIONS[this.players[i].faction];
         const by = i ? 7 : 0, py = i ? 6 : 1;
-        F.back.forEach((t, x) => this.spawn(t, i, x, by));
-        for (let x = 0; x < 8; x++) this.spawn(F.pawn, i, x, py);
+        if (F.setup) F.setup(this, i);
+        // своя начальная расстановка целиком (Галларцы: фигуры и на 1-м, и на 2-м ряду)
+        if (F.layout) { for (const [t, x, y] of F.layout(i, by, py)) this.spawn(t, i, x, y, { home: [x, y] }); continue; }
+        // home — стартовая клетка (Воскрешение Ангелов возвращает фигуру именно туда)
+        F.back.forEach((t, x) => this.spawn(t, i, x, by, { home: [x, by] }));
+        // своя расстановка пешек (Рыболюди: крабы на 2-м и 3-м рядах через клетку)
+        const cells = F.pawnCells ? F.pawnCells(i, by, py) : [...Array(8)].map((_, x) => [x, py]);
+        for (const [x, y] of cells) this.spawn(F.pawn, i, x, y, { home: [x, y] });
       }
     }
     /* --- базовые запросы --- */
@@ -123,7 +132,7 @@
     at(x, y) { return this.inB(x, y) ? this.board[y][x] : undefined; }
     empty(x, y) { return this.inB(x, y) && !this.board[y][x]; }
     def(p) { return FC.PIECES[p.type]; }
-    name(p) { return this.def(p).name; }
+    name(p) { const d = this.def(p); return d.nameOf ? d.nameOf(this, p) : d.name; }
     who(p) { return `«${this.name(p)}» ${p.owner ? 'чёрных' : 'белых'}`; }
     faction(owner) { return FC.FACTIONS[this.players[owner].faction]; }
     allPieces() { const r = []; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (this.board[y][x]) r.push({ p: this.board[y][x], x, y }); return r; }
@@ -132,8 +141,14 @@
     // лидер стороны; у Демонов после гибели Призывателя лидером становится Король демонов (faction.heir)
     leader(owner) {
       const ps = this.pieces(owner), heir = this.faction(owner).heir;
-      return ps.find(o => this.def(o.p).royal) || (heir && ps.find(o => o.p.type === heir)) || null;
+      const r = ps.find(o => this.def(o.p).royal) || (heir && ps.find(o => o.p.type === heir));
+      if (r) return r;
+      // лидер под водой (Рыболюди): жив, но взять и атаковать его нельзя
+      const u = (this.players[owner].under || []).find(o => FC.PIECES[o.p.type].royal);
+      return u ? { p: u.p, x: u.x, y: u.y, under: true } : null;
     }
+    // подводная фигура стороны owner на клетке (x, y) (погружение Рыболюдей)
+    underAt(owner, x, y) { return (this.players[owner].under || []).find(o => o.x === x && o.y === y) || null; }
     log(m) { this.logs.push(`[${this.turnNo}] ${m}`); }
     isCursed(x, y, owner) { return this.curses.some(c => c.x === x && c.y === y && (owner == null || c.owner === owner)); }
 
@@ -141,6 +156,10 @@
     // side — сторона, которая действует фигурой p (для фигур под контролем это не владелец)
     canCaptureAs(side, p, q) {
       if (!q || q === p) return false;
+      if (q.petrified) return false;      // окаменевшая фигура неуязвима
+      // неуязвимость к конкретной фигуре (Небесный генерал Ангелов)
+      const qd = this.def(q);
+      if (qd.immuneTo && qd.immuneTo(this, q, p)) return false;
       // заражённая плотью фигура: Хтонь её не бьёт (это её существо), а прежний владелец — может
       if (q.infBy) return q.infBy.side !== side;
       if (q.owner !== side) return true;
@@ -155,7 +174,7 @@
     /* --- Хтонь: слияние союзных фигур (кроме короля) --- */
     partsOf(p) { return [p.type].concat((p.parts || []).map(c => c.type)); }
     canMerge(p, q, side) {
-      if (!p || !q || p === q || p.owner !== side || q.owner !== side || p.infBy || q.infBy) return false;
+      if (!p || !q || p === q || p.owner !== side || q.owner !== side || p.infBy || q.infBy || p.petrified || q.petrified) return false;
       if (!this.faction(side).merge) return false;
       return !this.partsOf(p).concat(this.partsOf(q)).some(t => FC.PIECES[t].royal);
     }
@@ -202,6 +221,16 @@
       opt = Object.assign({}, opt || {});
       if (opt.side == null) opt.side = this.actorFor(p);
       const c = new Ctx(this, p, x, y, mode, opt);
+      if (p.petrified) { c.note('🗿 Фигура окаменела: не ходит, не берёт и не использует способности до конца партии.'); return c; }
+      // Рыболюди: фигура, всплывшая в начале этого хода, в этот ход не действует
+      if (p.surfaced) { c.note('🌊 Фигура только что всплыла: в этот ход она не двигается и не действует.'); return c; }
+      // подавляющее поле Галларцев: фигура не ходит, не берёт, не стреляет и не использует способности
+      const fz = this.fieldsOn ? this.frozen(p, x, y) : null;
+      if (fz === 'all' || (fz === 'move' && mode === 'normal')) {
+        c.note(fz === 'all' ? '🧲 Фигура в подавляющем поле Галларцев: не ходит, не берёт, не стреляет и не использует способности.'
+          : '🧲 Ксал\'Таргон в подавляющем поле: перемещаться не может, но может использовать способности и брать (2-е нажатие).');
+        return c;
+      }
       const d = this.def(p);
       const comps = this.partsOf(p);
       if (mode === 'normal') {
@@ -222,7 +251,7 @@
         if (pl.reviveDue && d.royal) {
           for (const [dx, dy] of FC.ALL8) {
             const ax = x + dx, ay = y + dy, q = this.at(ax, ay);
-            if (q && q.owner === owner && !this.def(q).royal)
+            if (q && q.owner === owner && !this.def(q).royal && !q.petrified)
               c.add('summon', ax, ay, `Жертвоприношение «${this.name(q)}»: возродить Короля демонов на этой клетке`, g => {
                 const sac = g.at(ax, ay); g.board[ay][ax] = null;
                 g.log(`${g.who(sac)} принесён в жертву`);
@@ -239,7 +268,7 @@
           const seen = new Set(), seenTypes = new Set([p.type]);
           for (const [dx, dy] of FC.ALL8) {
             const n = this.at(x + dx, y + dy);
-            if (!n || n.owner !== owner || seenTypes.has(n.type)) continue;
+            if (!n || n.owner !== owner || n.petrified || seenTypes.has(n.type)) continue;
             seenTypes.add(n.type);
             const nd = this.def(n);
             if (!nd.normal) continue;
@@ -275,6 +304,12 @@
         }
       }
       if (c.side !== p.owner) this.wrapControlled(c, p, x, y);
+      // на клетку своей подводной фигуры (Рыболюди) вставать нельзя
+      if ((this.players[c.side].under || []).length) {
+        const n = c.acts.length;
+        c.acts = c.acts.filter(a => !(['move', 'capture', 'summon', 'revive'].includes(a.kind) && this.underAt(c.side, a.x, a.y)));
+        if (c.acts.length < n) c.note('На клетку своей подводной фигуры вставать нельзя.');
+      }
       return c;
     }
     // разделение объединения: одна составляющая уходит своим ходом (может сразу влиться в другого союзника)
@@ -389,6 +424,14 @@
           c.note('Король демонов пал, но жертвоприношение сейчас оставит Призывателя под шахом — сначала уйдите от шаха.');
         } else acts = [];
       }
+      // Галларцы: в ход сразу после Хронологического отката вражеского короля брать нельзя (решение автора, Г8)
+      if (this.players[owner].noKingCap) {
+        const n = acts.length;
+        acts = acts.filter(a => !((a.kind === 'capture' || a.kind === 'ranged') && (a.hits || [[a.x, a.y]]).some(([hx, hy]) => {
+          const q = this.at(hx, hy); return q && q.owner !== owner && (this.partsOf(q).some(t => FC.PIECES[t].royal) || q.type === this.faction(q.owner).heir);
+        })));
+        if (acts.length < n) c.note('⏪ Сразу после Хронологического отката брать вражеского короля нельзя.');
+      }
       let legal = acts.filter(a => this.isLegal(a, owner));
       if (legal.length < acts.length) c.note(`Недоступно действий: ${acts.length - legal.length} — после них лидер оказался бы под шахом.`);
       // действия, которыми нельзя ставить мат (Искажение пространства ТХ'Зсала)
@@ -409,7 +452,7 @@
     hasAnyMove(side) {
       for (const { x, y } of this.acting(side))
         for (const m of ['normal', 'special'])
-          if (this.legalActionsFor(x, y, m, { side }).acts.length) return true;
+          if (this.legalActionsFor(x, y, m, { side }).acts.some(a => !a.free)) return true;
       return false;
     }
     reviveOptions(owner) {
@@ -421,7 +464,8 @@
     isLegal(a, owner) {
       const s = this.snapshot();
       let ok;
-      try { a.apply(this); ok = this.winner === owner || !this.leaderThreatened(owner); }
+      const kb = this.fieldsOn ? this.kingSpots() : null;
+      try { a.apply(this); ok = this.winner === owner || a.escapesCheck || (!this.leaderThreatened(owner) && !(kb && this.kingEnteredField(kb))); }
       finally { this.restore(s); }
       return ok;
     }
@@ -438,7 +482,8 @@
       return {
         pieces, players: JSON.stringify(this.players), curses: JSON.stringify(this.curses), queue: this.queue.slice(),
         logs: full ? this.logs.slice() : this.logs.length, winner: this.winner, winReason: this.winReason, nextId: this.nextId, turn: this.turn, turnNo: this.turnNo,
-        quietPlies: this.quietPlies, irreversible: this.irreversible, reps: full ? Object.assign({}, this.reps) : null
+        quietPlies: this.quietPlies, irreversible: this.irreversible, reps: full ? Object.assign({}, this.reps) : null,
+        plySnaps: this.plySnaps, turnStartNo: this.turnStartNo
       };
     }
     restore(s) {
@@ -454,15 +499,17 @@
       this.nextId = s.nextId; this.turn = s.turn; this.turnNo = s.turnNo;
       this.quietPlies = s.quietPlies; this.irreversible = s.irreversible;
       if (s.reps) this.reps = Object.assign({}, s.reps);
+      if (s.plySnaps) this.plySnaps = s.plySnaps;
+      if (s.turnStartNo != null) this.turnStartNo = s.turnStartNo;
     }
     /* Ключ позиции для правила повторения: чей ход + все фигуры с их состояниями */
     positionKey() {
       let k = this.turn + '|';
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
         const p = this.board[y][x];
-        if (p) k += `${x}${y}${p.type}${p.owner}${p.cooldown}${p.bloodlust}${p.stolen || ''}${p.cursedTtl}${p.parts ? '+' + this.partsOf(p).join('+') : ''}${p.infBy ? 'i' : ''}${p.mind != null ? 'm' + p.mind : ''};`;
+        if (p) k += `${x}${y}${p.type}${p.owner}${p.cooldown}${p.bloodlust}${p.stolen || ''}${p.cursedTtl}${p.parts ? '+' + this.partsOf(p).join('+') : ''}${p.infBy ? 'i' : ''}${p.mind != null ? 'm' + p.mind : ''}${p.petrified ? 'P' : ''}${p.surfaced ? 'S' : ''}${p.charge ? 'c' + p.charge : ''}${p.sun ? 'u' + p.sun : ''}${p.canTake ? 't' : ''}${p.prev ? 'r' + p.prev.x + p.prev.y : ''}${p.trail ? 'T' + p.trail.join('.') : ''};`;
       }
-      return k + this.players.map(p => `${p.reviveDue ? 1 : 0}${p.pool.length}${p.pawnSummons}`).join('|') + this.curses.length;
+      return k + this.players.map(p => `${p.reviveDue ? 1 : 0}${p.pool.length}${p.pawnSummons}${p.sun || ''}${p.resCd || ''}${(p.under || []).map(u => u.x + '' + u.y + u.p.type).join(',')}${p.rollUsed ? 'R' : ''}${p.jump && p.jump.ply === this.turnNo - 1 ? 'j' + p.jump.x + p.jump.y : ''}`).join('|') + this.curses.length;
     }
     undo() {
       const s = this.history.pop();
@@ -499,14 +546,23 @@
       return res;
     }
     leaderThreatened(owner) {
-      if (this.faction(owner).noCheck) return false;   // Демоны: шаха и мата нет вообще
+      const F = this.faction(owner);
+      // Демоны: шаха и мата нет вообще — пока Король демонов не окаменел (тогда шах и мат Призывателю возможны)
+      if (F.noCheck && !this.pieces(owner).some(o => o.p.type === F.heir && o.p.petrified)) return false;
+      if (F.checkImmune && F.checkImmune(this, owner)) return false;   // Рыболюди: пока есть иллюзии устрицы
       const r = this.leader(owner);
+      if (r && r.under) return false;                  // лидер под водой — его не атаковать
       return !!r && this.threatSquares(1 - owner).has(r.x + ',' + r.y);
     }
 
     /* --- изменение состояния --- */
     doAction(a) {
       if (!this.queue.length) { this.history.push(this.snapshot(true)); this.future = []; }
+      // снимок начала хода — для Хронологического отката (только в партиях с Галларцами)
+      if (this.turnStartNo !== this.turnNo && !this.queue.length && this.rollbackOn()) {
+        const s = this.snapshot(); s.plySnaps = null;
+        this.plySnaps = this.plySnaps.concat([s]).slice(-8); this.turnStartNo = this.turnNo;
+      }
       this.lastAction = a; a.apply(this);
       if (this.winner == null) this.checkEdges();
     }
@@ -526,6 +582,12 @@
         for (const c of this.curses)
           if (c.x === cx && c.y === cy && c.owner !== p.owner) this.curse(p, c.owner);
       const d = this.def(p);
+      // пешка прошла 2+ клетки вперёд по прямой — для взятия на проходе (Исследователи Галларцев)
+      const pdir = p.dir || this.players[p.owner].dir;
+      if (d.cls === 'pawn' && fx === tx && (ty - fy) * pdir >= 2) {
+        const passed = []; for (let yy = fy + pdir; yy !== ty; yy += pdir) passed.push([tx, yy]);
+        this.players[p.owner].jump = { id: p.id, x: tx, y: ty, passed, ply: this.turnNo };
+      }
       // ферзь (класс queen) хоть раз ушёл со своего дальнего ряда — снимает ограничение телепортации Архимага
       const home = p.owner === 0 ? 0 : 7;
       if (d.cls === 'queen' && fy === home && ty !== home) this.players[p.owner].queenLeft = true;
@@ -538,7 +600,7 @@
     promote(p) {
       const d = this.def(p);
       if (!d.promote || p.promoPending) return;
-      if (typeof d.promote === 'string') this.transform(p, d.promote);
+      if (typeof d.promote === 'string') { p.fromPawn = true; this.transform(p, d.promote); }   // fromPawn — только для вида на 3D-доске (модель «улучшенной пешки»)
       else {
         p.promoPending = true;
         this.queue.push({
@@ -549,6 +611,7 @@
     }
     // пешка на дальнем краю доски — любым способом (ход, сдвиг линии, рокировка, притягивание…) — превращается
     checkEdges() {
+      if (this.fieldsOn && this.winner == null) this.checkFieldDraw();
       for (const { p, y } of this.allPieces()) {
         const d = this.def(p);
         if (!d.promote && !d.evolveAtEdge) continue;
@@ -619,13 +682,16 @@
         if (bd.faction === 'demons') {
           const enemy = v.owner !== by.owner;
           if (!(bd.summonImp && enemy)) this.stealMove(by, v.type);
-          // взяв вражескую фигуру любой фигурой, кроме Импа, Демоны призывают Импа у ближайшего к месту взятия Обелиска
-          if (enemy && by.type !== 'imp' && this.faction(by.owner).impOnKill)
+          // Импа у ближайшего к месту взятия Обелиска призывает только взятие врага Стражем (ладья), Пожирателем (слон) или Обелиском
+          if (enemy && bd.impSummoner && this.faction(by.owner).impOnKill)
             this.queue.push(this.impSummonBuilder(by.owner, () => ({ x, y }), `«${bd.name}» взял врага — `));
         }
         // Кровожадность держится, пока её не используют (особое взятие Импа)
         if (bd.bloodlust && vd.cls === 'pawn' && !by.bloodlust) { by.bloodlust = 1; this.log(`${this.who(by)} впадает в Кровожадность`); }
       }
+      // особые последствия гибели для фракции погибшей фигуры (Ангелы: иммунитет генерала, павшие для Воскрешения)
+      const VF = this.faction(v.owner);
+      if (VF.onLost) VF.onLost(this, v, x, y, by, opts);
       if (v.type === 'demon_king' && this.leader(v.owner)) {
         this.players[v.owner].reviveDue = true;
         this.log('Король демонов пал! Своим следующим ходом Призыватель должен принести жертву.');
@@ -681,26 +747,22 @@
     endTurn() {
       const cur = this.turn;
       for (const { p } of this.pieces(cur)) { if (p.cooldown > 0) p.cooldown--; }
+      const CF = this.faction(cur);
+      if (CF.onEndTurn) CF.onEndTurn(this, cur);
+      this.players[cur].acted = false; this.players[cur].noKingCap = false;              // действия, не тратящие ход (Галларцы), — только в своём ходе
       for (const { p } of this.allPieces()) if (p.cursedBy === cur && p.cursedTtl > 0) { p.cursedTtl--; if (!p.cursedTtl) p.cursedBy = -1; }
       this.curses = this.curses.filter(c => c.owner !== cur || --c.ttl > 0);
       this.turn = 1 - cur; this.turnNo++;
       const t = this.turn;
+      // начало хода стороны (Рыболюди: всплытие подводных фигур)
+      const NF = this.faction(t);
+      if (this.winner == null && NF.onTurnStart) NF.onTurnStart(this, t);
       // Дварфы: Великий механизм дожил до следующего хода — автоматическая победа
       if (this.winner == null && this.pieces(t).some(o => o.p.type === 'great_mech' && o.p.born < this.turnNo)) {
         this.winner = t; this.winReason = 'Великий механизм Дварфов собран и дожил до их следующего хода — автоматическая победа';
         this.log('★ ' + this.winReason);
       }
-      if (this.winner == null && !this.hasAnyMove(t)) {
-        if (this.players[t].reviveDue && !this.reviveOptions(t).raw) {
-          this.winner = 1 - t; this.winReason = 'Король демонов пал, а рядом с Призывателем нет союзной фигуры для жертвоприношения';
-        } else if (this.leaderThreatened(t)) {
-          this.winner = 1 - t; this.winReason = `Мат! Лидеру «${FC.COLOR_NAME[t]}» некуда уйти от удара`;
-        } else {
-          // по правилам Fraction Chess пат — поражение того, кто его поставил (у кого некуда ходить — побеждает)
-          this.winner = t; this.winReason = `Пат: у «${FC.COLOR_NAME[t]}» нет допустимых ходов — поставившие пат «${FC.COLOR_NAME[1 - t]}» проигрывают`;
-        }
-        this.log('★ ' + this.winReason);
-      }
+      if (this.winner == null) this.checkNoMoves(t);
       // правила ничьей (мат и пат важнее — проверены выше)
       if (this.irreversible) { this.quietPlies = 0; this.reps = {}; } else this.quietPlies++;
       this.irreversible = false;
@@ -713,6 +775,80 @@
       } else if (this.quietPlies >= FC.QUIET_MOVES_LIMIT * 2) {
         this.winner = -1; this.winReason = `Ничья: ${FC.QUIET_MOVES_LIMIT} ходов подряд (каждой стороны) без единого взятия`;
         this.log('★ ' + this.winReason);
+      }
+    }
+    // у стороны t нет допустимых ходов: мат, пат или поражение Демонов без жертвоприношения
+    checkNoMoves(t) {
+      if (!this.hasAnyMove(t)) {
+        if (this.players[t].reviveDue && !this.reviveOptions(t).raw) {
+          this.winner = 1 - t; this.winReason = 'Король демонов пал, а рядом с Призывателем нет союзной фигуры для жертвоприношения';
+        } else if (this.leaderThreatened(t)) {
+          this.winner = 1 - t; this.winReason = `Мат! Лидеру «${FC.COLOR_NAME[t]}» некуда уйти от удара`;
+        } else {
+          // по правилам Fraction Chess пат — поражение того, кто его поставил (у кого некуда ходить — побеждает)
+          this.winner = t; this.winReason = `Пат: у «${FC.COLOR_NAME[t]}» нет допустимых ходов — поставившие пат «${FC.COLOR_NAME[1 - t]}» проигрывают`;
+        }
+        this.log('★ ' + this.winReason);
+      }
+    }
+    /* --- Галларцы: подавляющее поле, откат --- */
+    rollbackOn() { return this.players.some(pl => FC.FACTIONS[pl.faction].rollback); }
+    // клетки подавляющих полей: Map 'x,y' → Set владельцев полей (окаменевшая фигура поля не создаёт)
+    fieldMap() {
+      const m = new Map();
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        const p = this.board[y][x];
+        if (!p || p.petrified || !this.partsOf(p).some(t => FC.PIECES[t].field)) continue;
+        for (const [dx, dy] of FC.ALL8) {
+          const ax = x + dx, ay = y + dy;
+          if (!this.inB(ax, ay)) continue;
+          const k = ax + ',' + ay;
+          if (!m.has(k)) m.set(k, new Set());
+          m.get(k).add(p.owner);
+        }
+      }
+      return m;
+    }
+    // фигура p на (x, y) в подавляющем поле (любом, и своём тоже — правка автора 26.11.2026):
+    // 'all' — ничего не может, 'move' — только не перемещаться (Ксал'Таргон), null — свободна
+    frozen(p, x, y, fm) {
+      const s = (fm || this.fieldMap()).get(x + ',' + y);
+      if (!s || !s.size) return null;
+      const parts = this.partsOf(p);
+      if (parts.includes('tx')) return null;                 // ТХ'Зсал на поле не реагирует
+      if (parts.includes('xal')) return 'move';
+      return 'all';
+    }
+    isKingLike(p) { return this.partsOf(p).some(t => { const d = FC.PIECES[t]; return d.royal || d.royalLook || d.cls === 'king'; }) || p.type === this.faction(p.owner).heir; }
+    kingSpots() {
+      const r = new Map();
+      for (const { p, x, y } of this.allPieces()) if (this.isKingLike(p) && !this.partsOf(p).includes('tx') && !this.partsOf(p).includes('demon_king')) r.set(p.id, x + ',' + y);
+      return r;
+    }
+    // король (любой стороны, кроме ТХ'Зсала и Короля демонов) этим действием вошёл в подавляющее поле — так нельзя
+    kingEnteredField(before) {
+      let fm = null;
+      for (const { p, x, y } of this.allPieces()) {
+        if (!before.has(p.id) || before.get(p.id) === x + ',' + y) continue;
+        fm = fm || this.fieldMap();
+        if (fm.has(x + ',' + y)) return true;
+      }
+      return false;
+    }
+    // поле накрыло вражеского короля — ничья (на Призывателя, Короля демонов и ТХ'Зсала не действует);
+    // свой король в своём поле просто замирает, ничьей нет
+    checkFieldDraw() {
+      const fm = this.fieldMap();
+      if (!fm.size) return;
+      for (const { p, x, y } of this.allPieces()) {
+        if (!this.isKingLike(p) || this.def(p).royalLook || p.type === 'summoner' || this.partsOf(p).includes('demon_king')) continue;
+        const s = fm.get(x + ',' + y);
+        if (!s || ![...s].some(o => o !== p.owner)) continue;
+        if (!this.frozen(p, x, y, fm)) continue;
+        this.winner = -1;
+        this.winReason = `Ничья: подавляющее поле Галларцев накрыло ${this.who(p)}`;
+        this.log('★ ' + this.winReason);
+        return;
       }
     }
     /* Сколько раз уже встречалась текущая позиция и сколько ходов прошло без взятий — для интерфейса */

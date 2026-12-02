@@ -1,0 +1,13 @@
+Stylized hand-painted 3D game miniature, like a tabletop fantasy figurine rendered in a game engine.
+Bust of a carved statuette: head and shoulders, 3/4 view, the face in the center of a square image, looking toward the viewer.
+Slightly exaggerated proportions: broad shoulders, big expressive headgear, bold readable silhouette.
+Hand-painted textures with worn edges and subtle grime, materials of carved stone, metal and bone.
+Dark moody lighting with glowing emissive accents in the faction colors, strong contrast between dark masses and bright glowing details.
+Simple dark background with a soft radial glow in the faction color, no scenery.
+Nothing important near the corners (the image will be cropped to a circle).
+No text, no letters, no logo, no frame, no border, no watermark. Single character only.
+
+CHARACTER: the Lich, an ancient undead sorcerer, rank: leader.
+Build: gaunt skeletal build. Face: bare skull face with pale glowing eye sockets, serene expression. Hair: none. Head: cracked dark crown over a tattered hood.
+Clothes: tattered hooded robe, black with pale green embroidery. Armor: no armor. Weapon: staff topped with a horned skull. Accessories: small glowing soul jar on a chain. Magic: faint pale mist around the hands.
+Pose: calm, hands folded on the staff. Materials: old bone, worn cloth, pale silver. Colors: grey-green stone, toxic green glow, violet accents. Rim light color: toxic green.

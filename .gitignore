@@ -5,3 +5,9 @@ dist/
 .claude/
 *.top.png
 *.glb.json
+
+# исходники и пробы — большие, в игру не входят
+meshy/
+voice-samples/
+art/portraits/src/
+reports/sounds/

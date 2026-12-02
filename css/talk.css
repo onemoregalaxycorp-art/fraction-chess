@@ -1,0 +1,88 @@
+/* Реплики персонажей (js/talk.js): портрет в рамке + облачко с текстом */
+#talk { position: fixed; inset: 0; z-index: 60; pointer-events: none; font-family: inherit; }
+#talk.hidden { display: none; }
+#talk.modal { pointer-events: auto; cursor: pointer; }
+#talk .talk-dim { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 85%, #0000 0%, #05030ccc 75%); opacity: 0; transition: opacity .3s; }
+#talk.modal .talk-dim { opacity: 1; }
+#talk.out .talk-dim { opacity: 0; }
+
+#talk .talk-stage { position: absolute; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom)); height: 0; }
+
+/* карточка: портрет снизу, облачко рядом — на уровне головы персонажа */
+#talk .talk-card { --F: 150px; position: absolute; bottom: 0; display: flex; align-items: flex-start; gap: 14px; pointer-events: auto; cursor: pointer;
+  --c: #a78bfa; transition: transform .35s cubic-bezier(.2, 1.4, .4, 1), opacity .25s; opacity: 0; }
+#talk .talk-card.side-l { left: max(18px, env(safe-area-inset-left)); transform: translate(-60px, 40px) scale(.7); }
+#talk .talk-card.side-r { right: max(18px, env(safe-area-inset-right)); flex-direction: row-reverse; transform: translate(60px, 40px) scale(.7); }
+#talk .talk-card.in { opacity: 1; transform: none; }
+#talk .talk-card.leave, #talk.out .talk-card { opacity: 0; transform: translateY(40px) scale(.8); }
+#talk .talk-card:not(.speaking) { filter: saturate(.5) brightness(.7); }
+#talk .talk-card:not(.speaking) .talk-bubble { display: none; }
+
+/* портрет: круг в двойной рамке цвета фракции */
+#talk .talk-por { position: relative; flex: none; width: calc(var(--F) + 14px); display: flex; flex-direction: column; align-items: center; }
+#talk .talk-art { position: relative; width: var(--F); height: var(--F); }
+#talk .talk-frame { width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; position: relative; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--c) 55%, #fff 10%) 0%, color-mix(in srgb, var(--c) 45%, #000) 60%, #0b0716 100%);
+  border: 4px solid #d6b56a; box-shadow: 0 0 0 3px #3b2a12, 0 0 0 6px var(--c), 0 10px 28px #000a, inset 0 0 24px #000c; }
+#talk .talk-frame img.in { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* персонаж сильно «вылезает» из круга: картинка (по пояс, на прозрачном фоне) в 1,9 раза выше круга и в 1,3 раза шире.
+   Внутри круга — копия, обрезанная кругом; поверх — та же картинка, видна вся, кроме нижней четверти круга:
+   голова, корона и плечи над рамкой, руки и посох выходят за рамку по бокам и спереди, а пояс остаётся в круге.
+   --B — толщина рамки круга. */
+#talk .talk-card { --B: 4px; }
+#talk .talk-card.pop .talk-frame img.in, #talk .talk-card.pop .talk-art img.out {
+  position: absolute; top: auto; right: auto; left: 50%; transform: translateX(-50%);
+  width: calc(var(--F) * 1.3); height: calc(var(--F) * 1.9); object-fit: contain; object-position: 50% 100%; }
+#talk .talk-card.pop .talk-frame img.in { inset: auto; left: 50%; bottom: calc(var(--F) * -0.05); }
+#talk .talk-card.pop .talk-art img.out { bottom: calc(var(--F) * -0.05 + var(--B));
+  clip-path: inset(0 0 calc(var(--F) * 0.25 - var(--B)) 0); pointer-events: none; filter: drop-shadow(0 4px 6px #000a); }
+/* облачко у головы: голова выше круга, поэтому облачко поднимается */
+#talk .talk-card.pop .talk-bubble { margin-top: calc(var(--F) * -0.62); }
+#talk .talk-glyph { font-size: calc(var(--F) * 0.54); line-height: 1; color: #fff; text-shadow: 0 0 18px var(--c), 0 3px 6px #000; }
+#talk .talk-card.speaking .talk-frame { animation: talkPulse 1.8s ease-in-out infinite; }
+#talk .talk-card.mood-angry .talk-art { animation: talkShake .35s ease-in-out 2; }
+#talk .talk-card.mood-happy .talk-art { animation: talkHop .5s ease-out 1; }
+@keyframes talkPulse { 50% { box-shadow: 0 0 0 3px #3b2a12, 0 0 0 6px var(--c), 0 0 26px var(--c), inset 0 0 24px #000c; } }
+@keyframes talkShake { 25% { transform: translateX(-5px) rotate(-3deg); } 75% { transform: translateX(5px) rotate(3deg); } }
+@keyframes talkHop { 40% { transform: translateY(-10px); } }
+
+/* табличка с именем на рамке */
+#talk .talk-name { margin-top: -16px; position: relative; padding: 4px 12px 5px; min-width: 110px; text-align: center; border-radius: 8px;
+  background: linear-gradient(#3a2a14, #1d1409); border: 2px solid #d6b56a; color: #fde9b8; font-weight: 700; font-size: 13px; line-height: 1.15;
+  box-shadow: 0 4px 10px #000a; white-space: nowrap; }
+#talk .talk-name small { display: block; font-weight: 400; font-size: 10.5px; color: #e7cf98aa; }
+
+/* облачко: верх — на уровне головы, хвостик смотрит на лицо персонажа */
+#talk .talk-bubble { position: relative; margin-top: calc(var(--F) * 0.08); max-width: min(440px, calc(100vw - var(--F) - 70px)); min-width: 180px; padding: 14px 18px 22px;
+  background: linear-gradient(#fdf8ec, #f1e6cc); color: #2a1d0b; border-radius: 18px; border: 2px solid #c9a75c;
+  box-shadow: 0 10px 26px #000b; font-size: 15.5px; line-height: 1.45; }
+#talk .talk-card.side-l .talk-bubble::before, #talk .talk-card.side-r .talk-bubble::before { content: ''; position: absolute; top: calc(var(--F) * 0.14); width: 18px; height: 18px;
+  background: #f8f1df; border: 2px solid #c9a75c; }
+#talk .talk-card.side-l .talk-bubble::before { left: -11px; border-top: 0; border-right: 0; transform: rotate(45deg); }
+#talk .talk-card.side-r .talk-bubble::before { right: -11px; border-bottom: 0; border-left: 0; transform: rotate(45deg); }
+#talk .talk-text b { color: #7c2d12; }
+#talk .talk-next { position: absolute; right: 12px; bottom: 4px; font-size: 11px; color: #8a6a2a; opacity: 0; }
+#talk .talk-card.done .talk-next { opacity: 1; animation: talkNext 1s ease-in-out infinite; }
+#talk:not(.modal) .talk-next { display: none; }
+@keyframes talkNext { 50% { transform: translateY(3px); } }
+
+/* кнопки: голос и «пропустить» */
+#talk .talk-bar { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; pointer-events: auto; }
+#talk:not(.modal) .talk-bar { display: none; }
+#talk .talk-bar button { padding: 7px 12px; border-radius: 10px; border: 1px solid #ffffff33; background: #1b1430e0; color: #e9e4ff; font-size: 14px; cursor: pointer; }
+#talk .talk-bar .talk-voice.on { border-color: #a78bfa; }
+
+/* короткие фразы во время партии — компактнее */
+#talk:not(.modal) .talk-card { --F: 104px; }
+#talk:not(.modal) .talk-bubble { font-size: 14px; padding: 10px 14px 12px; }
+#talk:not(.modal) .talk-stage { bottom: max(90px, env(safe-area-inset-bottom)); }
+
+/* телефоны */
+@media (max-width: 640px), (max-height: 480px) {
+  #talk .talk-card { --F: 110px; --B: 3px; gap: 10px; }
+  #talk:not(.modal) .talk-card { --F: 84px; }
+  #talk .talk-frame { border-width: 3px; }
+  #talk .talk-card { --B: 3px; }
+  #talk .talk-name { font-size: 12px; min-width: 88px; padding: 3px 8px 4px; }
+  #talk .talk-bubble { font-size: 14px; max-width: calc(100vw - var(--F) - 50px); min-width: 140px; padding: 10px 13px 18px; }
+}

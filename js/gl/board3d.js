@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
+import { stdPiece, STD_H } from './stdpieces.js';
 
 const FC = window.FC;
 const MOBILE = matchMedia('(pointer: coarse)').matches;   // сенсорный экран (телефон/планшет)
@@ -54,8 +55,13 @@ const MODEL_FOR = {
   soul_eater: 'undead/soul_eater', death_knight: 'undead/death_knight',
   imp: 'demons/imp', demon_king: 'demons/demon_king', summoner: 'demons/summoner', devourer: 'demons/devourer', obelisk: 'demons/obelisk', guard: 'demons/guard', satyr: 'demons/satyr',
 };
+const UP_PAWN = new Set(['hop_goblin']);   // во что превращается пешка на краю, если это по-прежнему класс «пешка»
 const MODEL_H = { satyr: 1.45 };   // своя высота модели (Сатир по правилам пешка, но это превращённый Имп — крупнее)
-const HEIGHT = { pawn: 1.15, knight: 1.4, bishop: 1.4, rook: 1.45, queen: 1.7, king: 1.75 };
+const HEIGHT = { pawn: 1.15, pawn_up: 1.3, knight: 1.4, bishop: 1.4, rook: 1.45, queen: 1.7, king: 1.75 };
+// общий набор моделей (models/std, Meshy) — для фигур без своей модели; одинаков для всех фракций, у чёрных затемнён
+const STD_SHAPES = ['pawn', 'pawn_up', 'knight', 'bishop', 'rook', 'queen', 'king'];
+const STD_YAW = { knight: -1.1 };                 // поворот модели, чтобы морда смотрела вперёд (замерено по модели)
+const STD_TINT = [0xffffff, 0x4a4d57];            // белые — как есть, чёрные — тёмный камень
 const OWNER_COLOR = [0xefe8d8, 0x1d2029];
 
 let renderer, scene, camera, controls, clock, raycaster, pointer;
@@ -133,9 +139,10 @@ function resize() {
 /* ---------- загрузка моделей ---------- */
 let loadProg = () => '';
 function loadAssets() {
+  loadCoinFaces();
   const status = document.getElementById('glstatus');
   const loader = new GLTFLoader();
-  const paths = [...Object.values(BOARDS).map(b => b.path), ...new Set(Object.values(MODEL_FOR))];
+  const paths = [...Object.values(BOARDS).map(b => b.path), ...new Set(Object.values(MODEL_FOR)), ...STD_SHAPES.map(s => 'std/' + s), ...COIN_3D.map(f => 'coins/' + f)];
   let done = 0;
   loadProg = () => `${done}/${paths.length}`;
   const one = p => new Promise(res => loader.load(`models/${p}.glb`, g => {
@@ -310,39 +317,39 @@ function baseRing(owner, faction) {
   g.add(disc, rim);
   return g;
 }
-const LATHE = {
-  pawn: [[0, 0], [0.3, 0], [0.28, 0.1], [0.14, 0.18], [0.12, 0.5], [0.2, 0.6], [0.16, 0.78], [0, 0.85]],
-  knight: [[0, 0], [0.34, 0], [0.3, 0.12], [0.16, 0.25], [0.15, 0.8], [0.26, 0.95], [0.12, 1.1], [0, 1.12]],
-  bishop: [[0, 0], [0.34, 0], [0.3, 0.12], [0.15, 0.25], [0.13, 0.85], [0.22, 1.0], [0.08, 1.2], [0, 1.25]],
-  rook: [[0, 0], [0.36, 0], [0.32, 0.12], [0.22, 0.25], [0.22, 0.85], [0.32, 0.9], [0.32, 1.12], [0, 1.12]],
-  queen: [[0, 0], [0.37, 0], [0.33, 0.13], [0.16, 0.3], [0.13, 1.05], [0.3, 1.25], [0.18, 1.38], [0, 1.45]],
-  king: [[0, 0], [0.38, 0], [0.34, 0.13], [0.17, 0.3], [0.14, 1.1], [0.3, 1.3], [0.12, 1.42], [0.06, 1.62], [0, 1.65]],
-};
 function makePiece(p, def) {
   const root = new THREE.Group();
   root.add(baseRing(p.owner, def.faction));
-  const path = MODEL_FOR[p.type], m = path && models[path];
+  let shape = def.shape || def.cls;     // def.shape — свой силуэт фигуры (например, Инженер не похож на пешку)
+  // пешка, дошедшая до края доски: усилилась, осталась пешкой или превратилась в свою единственную фигуру (у кого есть выбор — обычная фигура)
+  if ((shape === 'pawn' && (p.evolved || UP_PAWN.has(p.type))) || p.fromPawn) shape = 'pawn_up';
+  const path = MODEL_FOR[p.type], own = path && models[path], std = !own && models['std/' + shape], m = own || std;
   let top;
   if (m) {
     const inst = m.scene.clone(true);
-    const h = MODEL_H[p.type] || HEIGHT[def.shape || def.cls] || 1.4;
+    if (std) inst.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.setHex(STD_TINT[p.owner]); } });
+    const h = (own && MODEL_H[p.type]) || HEIGHT[shape] || 1.4;
     let k = h / m.size.y;
     const wide = Math.max(m.size.x, m.size.z) * k;
     if (wide > 0.92) k *= 0.92 / wide;
     inst.scale.setScalar(k);
     inst.position.y = 0.08;
-    inst.rotation.y = p.owner === 0 ? Math.PI : 0;     // фигуры смотрят на соперника
+    inst.rotation.y = (p.owner === 0 ? Math.PI : 0) + (std ? STD_YAW[shape] || 0 : 0);     // фигуры смотрят на соперника
     root.add(inst); root.userData.body = inst;
     top = m.size.y * k + 0.15;
-  } else {
-    const shape = def.shape || def.cls;   // def.shape — свой силуэт фигуры (например, Инженер не похож на пешку)
-    const pts = LATHE[shape].map(([r, y]) => new THREE.Vector2(r, y * (HEIGHT[shape] / 1.6)));
-    const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), new THREE.MeshStandardMaterial({
-      color: OWNER_COLOR[p.owner], roughness: 0.35, metalness: 0.25,
-      emissive: new THREE.Color(FC.FACTIONS[def.faction].color), emissiveIntensity: 0.08 }));
-    body.position.y = 0.08; body.castShadow = body.receiveShadow = true;
+    if (std) {                          // общая модель: значок над фигурой, как у фигур из кода
+      const glyph = textSprite(def.glyph || FC.GLYPH[def.cls], p.owner ? '#f3f4f6' : '#111827', FC.FACTIONS[def.faction].color, 128, 0.42);
+      glyph.position.y = top + 0.2; root.add(glyph); root.userData.glyph = glyph;
+      top += 0.45;
+    }
+  } else {                              // запасной вариант без моделей: фигуры из кода (stdpieces.js)
+    const body = stdPiece(shape, new THREE.MeshStandardMaterial({
+      color: OWNER_COLOR[p.owner], roughness: 0.3, metalness: 0.2,
+      emissive: new THREE.Color(FC.FACTIONS[def.faction].color), emissiveIntensity: 0.06 }));
+    body.position.y = 0.08;
+    body.rotation.y = p.owner === 0 ? Math.PI : 0;     // конь смотрит на соперника, как и модели
     root.add(body); root.userData.body = body;
-    top = pts[pts.length - 1].y + 0.1;
+    top = STD_H[shape] + 0.1;
     const glyph = textSprite(def.glyph || FC.GLYPH[def.cls], p.owner ? '#f3f4f6' : '#111827', FC.FACTIONS[def.faction].color, 128, 0.42);
     glyph.position.y = top + 0.25; root.add(glyph); root.userData.glyph = glyph;
     top += 0.5;
@@ -351,6 +358,19 @@ function makePiece(p, def) {
   root.userData.pid = p.id;
   root.traverse(o => { o.userData.pid = p.id; });
   return root;
+}
+function pieceLook(obj, sub, stone) {
+  obj.traverse(o => {
+    if (!o.material) return;
+    if (!o.userData.ownMat) {
+      o.material = o.material.clone(); o.userData.ownMat = true;
+      o.userData.base = { opacity: o.material.opacity, transparent: o.material.transparent, color: o.material.color ? o.material.color.clone() : null };
+    }
+    const b = o.userData.base, m = o.material;
+    m.transparent = sub || b.transparent; m.opacity = sub ? b.opacity * 0.35 : b.opacity;
+    if (m.color && b.color) { m.color.copy(b.color); if (stone) m.color.lerp(new THREE.Color(0x8a8f96), 0.75); }
+    m.needsUpdate = true;
+  });
 }
 function statusText(p) {
   return (p.cooldown > 0 ? '⏳' : '') + (p.bloodlust > 0 ? '🩸' : '') + (p.cursedTtl > 0 ? '☠' : '') + (p.stolen ? '🎭' : '') +
@@ -446,13 +466,13 @@ function render(model) {
     if (!c.p) continue;
     const p = c.p; seen.add(p.id);
     let e = pieces.get(p.id);
-    if (e && (e.type !== p.type || e.owner !== p.owner)) { piecesGroup.remove(e.obj); pieces.delete(p.id); e = null; }
+    if (e && (e.type !== p.type || e.owner !== p.owner || e.evolved !== !!p.evolved)) { piecesGroup.remove(e.obj); pieces.delete(p.id); e = null; }
     const target = cellPos(c.x, c.y);
     if (!e) {
       const obj = makePiece(p, c.def);
       obj.position.copy(target);
       piecesGroup.add(obj);
-      e = { obj, x: c.x, y: c.y, type: p.type, owner: p.owner, stat: '', baseY: target.y };
+      e = { obj, x: c.x, y: c.y, type: p.type, owner: p.owner, evolved: !!p.evolved, stat: '', baseY: target.y };
       pieces.set(p.id, e);
       if (lastTurn !== null) { obj.scale.setScalar(0.01); anims.push({ t: 0, dur: 0.35, f: k => obj.scale.setScalar(Math.max(0.01, easeOut(k))) }); }
     } else if (e.x !== c.x || e.y !== c.y) {
@@ -468,12 +488,16 @@ function render(model) {
       if (e.statSprite) { e.statSprite.position.y = e.obj.userData.top + 0.2; e.obj.add(e.statSprite); }
       e.stat = st;
     }
-    e.lifted = !!(model.sel && model.sel.x === c.x && model.sel.y === c.y);
+    e.lifted = !!(model.sel && model.sel.x === c.x && model.sel.y === c.y) && !c.sub;
     e.threatened = c.threatened;
+    // Рыболюди: подводная фигура — полупрозрачная и утоплена в доску; окаменевшая — серая
+    const look = (c.sub ? 's' : '') + (p.petrified ? 'p' : '');
+    if (look !== (e.look || '')) { pieceLook(e.obj, !!c.sub, !!p.petrified); e.look = look; }
+    e.sub = !!c.sub;
   }
   // захват клеток: под фигурой — дизайн доски её фракции (проявляется, когда ходящая фигура дойдёт)
   updateConv(model, c => moveInfo && c.x === moveInfo.tx && c.y === moveInfo.ty ? moveInfo.dur * 0.85 : 0);
-  for (const e of pieces.values()) e.baseY = cellPos(e.x, e.y).y;
+  for (const e of pieces.values()) e.baseY = cellPos(e.x, e.y).y - (e.sub ? 0.55 : 0);
   // выстрел: стрелок достаёт трубу и стреляет; когда снаряд долетит — жертвы разбиваются
   let shotImpact = null, shotDeath = 'shatter';
   if (model.shot) { const se = pieces.get(model.shot.pid); if (se) { const r = fireShot(se, model.shot); shotImpact = r.impact; shotDeath = r.death; } }
@@ -507,6 +531,11 @@ function render(model) {
     const pos = cellPos(c.x, c.y);
     const add = o => { o.position.x += pos.x; o.position.y += pos.y; o.position.z += pos.z; hlGroup.add(o); };
     if (c.cursed) add(flat(new THREE.PlaneGeometry(CELL_W * 0.96, CELL_H * 0.96), hlMat(0x6d28d9, 0.35), 0.02));
+    // последний ход: «откуда» — тусклая жёлтая клетка, «куда» — ярче и с рамкой
+    if (c.last) {
+      add(flat(new THREE.PlaneGeometry(CELL_W * 0.96, CELL_H * 0.96), hlMat(0xfacc15, c.last === 'to' ? 0.3 : 0.16), 0.018));
+      if (c.last === 'to') add(cellFrame(0xfde047, 0.55));
+    }
     if (c.pulse) add(shiftPulse(c.pulse));
     if (c.hl) add(highlight(c));
     if (c.arrow) add(lineArrow(c.arrow));
@@ -605,6 +634,11 @@ function fireShot(se, shot) {
     return priestPrayer(se, shot);
   }
   if (se.type === 'obelisk') return obeliskSink(se, shot);
+  if (BOW_SHOOTERS.has(se.type)) return bowShot(se, shot);
+  if (LIGHTNING_SHOOTERS[se.type]) return lightningShot(se, shot, LIGHTNING_SHOOTERS[se.type]);
+  if (se.type === 'archmage' || se.type === 'elf_queen') return magicShot(se, shot);
+  if (se.type === 'skeleton_mage') return necroShot(se, shot);
+  if (se.type === 'octopus') return spitShot(se, shot);
   return bazookaShot(se, shot);
 }
 
@@ -665,6 +699,12 @@ function obeliskSink(se, shot) {
     const up = t < 0.45 ? easeOut(t / 0.45) : t > total ? 1 - easeInOut((t - total) / 0.4) : 1;
     set(1 + up * GROW + (t > 0.45 && t < total ? Math.sin(t * 6) * 0.015 : 0));
   }, end: () => set(1) });
+  // удар (в звуке — резкий тяжёлый удар): вспышка на верхушке обелиска
+  later(T_OB_HIT, () => {
+    const topP = obj.position.clone(); topP.y += (obj.userData.top || 1.4) * (1 + GROW) * 0.92;
+    const fl = glowSprite(0xff2a1a, 0.3); fl.position.copy(topP); fxGroup.add(fl);
+    anims.push({ t: 0, dur: 0.35, f: k => { fl.scale.setScalar(0.3 + easeOut(k) * 1.1); fl.material.opacity = 1 - k; }, end: () => { fxGroup.remove(fl); fl.material.dispose(); } });
+  });
   // пентаграммы под целями загораются чуть позже; цель тонет в них (см. sinkLater)
   return { impact: T_OB_HIT, death: 'sink' };
 }
@@ -675,6 +715,12 @@ function sinkLater(obj, delay) {
     const pool = flat(new THREE.CircleGeometry(CELL_W * 0.44, 40), new THREE.MeshBasicMaterial({ color: 0x1a0202, transparent: true, opacity: 0, depthWrite: false }), 0.035);
     pool.position.x = p0.x; pool.position.z = p0.z; pool.renderOrder = 3; fxGroup.add(pool);
     const pent = pentagram(p0, 1.0);
+    // в момент удара: красная вспышка и волна по земле вокруг цели
+    const hitFl = glowSprite(0xff3020, 0.4); hitFl.position.set(p0.x, 0.35, p0.z); fxGroup.add(hitFl);
+    anims.push({ t: 0, dur: 0.4, f: k => { hitFl.scale.setScalar(0.4 + easeOut(k) * 1.4); hitFl.material.opacity = 1 - k; }, end: () => { fxGroup.remove(hitFl); hitFl.material.dispose(); } });
+    const wave = flat(new THREE.RingGeometry(0.3, 0.42, 48), new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 0.05);
+    wave.position.x = p0.x; wave.position.z = p0.z; wave.renderOrder = 4; fxGroup.add(wave);
+    anims.push({ t: 0, dur: 0.45, f: k => { wave.scale.setScalar(0.6 + easeOut(k) * 1.6); wave.material.opacity = 0.9 * (1 - k); }, end: () => disposeObj(wave) });
     const D = T_SINK_SHAKE + T_SINK;
     anims.push({ obj, t: 0, dur: D, f: k => {
       const t = k * D;
@@ -688,7 +734,7 @@ function sinkLater(obj, delay) {
       pent.fade();
       anims.push({ t: 0, dur: 0.6, f: k => { pool.material.opacity = 0.8 * (1 - k); }, end: () => disposeObj(pool) });
       // фигура исчезла — по поверхности, как по воде, расходятся красные круги
-      for (let i = 0; i < 4; i++) later(i * 0.3, () => {
+      for (let i = 0; i < 4; i++) later(i * 0.28, () => {
         const r = flat(new THREE.RingGeometry(0.2, 0.26, 64), new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), 0.045 + i * 0.001);
         r.renderOrder = 4;
         r.position.x = p0.x; r.position.z = p0.z; fxGroup.add(r);
@@ -697,9 +743,11 @@ function sinkLater(obj, delay) {
           r.material.opacity = (k < 0.1 ? k / 0.1 : 1) * (1 - k) * 1.0;
         }, end: () => disposeObj(r) });
       });
-      // красный всплеск в центре
-      const fl = glowSprite(0xff3030, 0.3); fl.position.set(p0.x, 0.15, p0.z); fxGroup.add(fl);
-      anims.push({ t: 0, dur: 0.6, f: k => { fl.scale.setScalar(0.3 + k * 0.9); fl.material.opacity = 1 - k; }, end: () => { fxGroup.remove(fl); fl.material.dispose(); } });
+      // красный всплеск в центре — два, под два глухих толчка в звуке (через 0,28 с)
+      for (const [d, s] of [[0, 1], [0.28, 0.7]]) later(d, () => {
+        const fl = glowSprite(0xff3030, 0.3 * s); fl.position.set(p0.x, 0.15, p0.z); fxGroup.add(fl);
+        anims.push({ t: 0, dur: 0.6, f: k => { fl.scale.setScalar((0.3 + k * 0.9) * s); fl.material.opacity = 1 - k; }, end: () => { fxGroup.remove(fl); fl.material.dispose(); } });
+      });
     } });
   });
 }
@@ -749,6 +797,305 @@ function bazookaShot(se, shot) {
   });
   return { impact: T_HIT, death: 'shatter' };
 }
+
+/* ---------- Лук эльфов: перед стрелком появляется лук, тетива натягивается, стрела летит по дуге,
+   вокруг неё закручивается ветер (вихревые искры и кольца воздуха), в цели — порыв ветра ---------- */
+const BOW_SHOOTERS = new Set(['archer', 'elite_archer', 'falconer', 'windwing']);
+function makeBow() {
+  const R = 0.42, A = 2.0, g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5b3a1e, roughness: 0.6, metalness: 0.1 });
+  const rune = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x2dd4bf, emissiveIntensity: 1.4 });
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(R, 0.024, 8, 32, A), wood);
+  arc.rotation.set(0, -Math.PI / 2, -A / 2); arc.position.z = -R;              // середина дуги (рукоять) в начале координат, дуга выгнута к цели (+Z)
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.14, 10), rune);
+  const tipY = R * Math.sin(A / 2), tipZ = -R * (1 - Math.cos(A / 2));
+  const tips = [1, -1].map(s => { const t = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), rune); t.position.set(0, s * tipY, tipZ); return t; });
+  const sGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, tipY, tipZ, 0, 0, tipZ, 0, -tipY, tipZ], 3));
+  const string = new THREE.Line(sGeo, new THREE.LineBasicMaterial({ color: 0xe8fff9 }));
+  g.add(arc, grip, string, ...tips);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  // натяжение: точка тетивы уходит назад на draw (0..1); возвращает z этой точки
+  g.userData.draw = d => { const p = sGeo.attributes.position; p.setZ(1, tipZ - d * 0.36); p.needsUpdate = true; return tipZ - d * 0.36; };
+  return g;
+}
+function makeArrow() {
+  const g = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 6), new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 0.7 }));
+  shaft.rotation.x = Math.PI / 2;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.11, 8), new THREE.MeshStandardMaterial({ color: 0xd9f7f2, metalness: 0.8, roughness: 0.25, emissive: 0x2dd4bf, emissiveIntensity: 0.5 }));
+  head.rotation.x = Math.PI / 2; head.position.z = 0.36;
+  const featherMat = new THREE.MeshStandardMaterial({ color: 0xecfdf5, side: THREE.DoubleSide, roughness: 0.9 });
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.05), featherMat);   // перо: вдоль древка (z) и наружу (y)
+    f.rotation.y = Math.PI / 2; f.position.set(0, 0.035, -0.25);
+    const holder = new THREE.Group(); holder.rotation.z = i * Math.PI * 2 / 3; holder.add(f); g.add(holder);
+  }
+  g.add(shaft, head);
+  return g;
+}
+// кольцо воздуха поперёк полёта: расширяется и тает
+function windRing(pos, look, r0, grow, dur, opacity = 0.75) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r0, r0 * 0.07, 6, 40), addMat(0xd5fff6, opacity));
+  ring.position.copy(pos); ring.lookAt(look); ring.renderOrder = 6; fxGroup.add(ring);
+  anims.push({ t: 0, dur, f: k => { ring.scale.setScalar(1 + k * grow); ring.material.opacity = opacity * (1 - k); ring.rotateZ(0.12); }, end: () => disposeObj(ring) });
+}
+function bowShot(se, shot) {
+  const obj = se.obj, top = obj.userData.top || 1.4;
+  const tgt = cellPos(shot.hits[0][0], shot.hits[0][1]); tgt.y = 0.5;
+  const dir = new THREE.Vector3().subVectors(tgt, obj.position).setY(0).normalize();
+  const bowY = Math.max(0.55, top * 0.55);
+  const bowPos = obj.position.clone().addScaledVector(dir, 0.32); bowPos.y = bowY;
+  const aim = new THREE.Vector3(tgt.x, bowY, tgt.z);
+  const bow = makeBow(), arrow = makeArrow();
+  bow.position.copy(bowPos); bow.scale.setScalar(0.01); fxGroup.add(bow);
+  arrow.visible = false; fxGroup.add(arrow);
+  const cells = Math.max(1, Math.hypot(shot.hits[0][0] - se.x, shot.hits[0][1] - se.y));
+  const T_OUT = 0.35, T_DRAW = 0.4, T_FIRE = T_OUT + T_DRAW + 0.08, travel = 0.24 + 0.08 * cells, T_HIT = T_FIRE + travel;
+  const nockArrow = nz => {                                // стрела лежит на тетиве и смотрит на цель
+    const nock = bow.localToWorld(new THREE.Vector3(0, 0, nz));
+    arrow.position.copy(nock).addScaledVector(new THREE.Vector3().subVectors(aim, nock).normalize(), 0.3); arrow.lookAt(aim);
+  };
+  // 1) лук появляется и разворачивается к цели; 2) тетива натягивается, вокруг наконечника собирается ветер
+  anims.push({ t: 0, dur: T_OUT, f: k => { const q = easeOut(k); bow.scale.setScalar(Math.max(0.01, q)); bow.lookAt(aim); bow.rotateZ((1 - q) * 1.6); } });
+  later(T_OUT, () => {
+    arrow.visible = true;
+    let swirlT = 0;
+    anims.push({ t: 0, dur: T_DRAW, f: k => {
+      const nz = bow.userData.draw(easeInOut(k)); nockArrow(nz);
+      if (k - swirlT > 0.12) {                             // лёгкие вихри вокруг стрелы во время натяжения
+        swirlT = k; const tip = arrow.localToWorld(new THREE.Vector3(0, 0, 0.3));
+        windRing(tip, aim, 0.07, 1.2, 0.3, 0.5);
+      }
+    } });
+  });
+  // 3) выстрел: тетива дрожит, лук отдаёт назад, у лука — кольцо порыва ветра
+  later(T_FIRE, () => {
+    const nz0 = bow.userData.draw(1);
+    anims.push({ t: 0, dur: 0.35, f: k => bow.userData.draw(-Math.sin(k * Math.PI * 5) * 0.25 * (1 - k)) });
+    const base = bow.position.clone();
+    anims.push({ t: 0, dur: 0.25, f: k => bow.position.copy(base).addScaledVector(dir, -Math.sin(k * Math.PI) * 0.06) });
+    const p0 = bow.localToWorld(new THREE.Vector3(0, 0, nz0 + 0.3)), h = 0.22 + 0.07 * cells;
+    windRing(p0, aim, 0.16, 2.4, 0.45, 0.9);
+    const at = k => { const p = new THREE.Vector3().lerpVectors(p0, tgt, k); p.y += Math.sin(k * Math.PI) * h; return p; };
+    let wispT = 0, ringT = 0;
+    anims.push({ t: 0, dur: travel, f: k => {
+      const p = at(k), ahead = at(Math.min(1, k + 0.02));
+      arrow.position.copy(p); if (ahead.distanceToSquared(p) > 1e-8) arrow.lookAt(ahead);
+      arrow.rotateZ(k * 18);                               // стрела вращается в полёте
+      const fwd = new THREE.Vector3().subVectors(ahead, p).normalize();
+      const side = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(side, fwd);
+      if (k - wispT > 0.025) {                             // спираль ветра: искры по винтовой линии вокруг стрелы
+        wispT = k;
+        for (let i = 0; i < 2; i++) {
+          const a = k * 26 + i * Math.PI, r = 0.11;
+          const off = side.clone().multiplyScalar(Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r);
+          const s = glowSprite(i ? 0x99f6e4 : 0xf0fffb, 0.13); s.position.copy(p).add(off); fxGroup.add(s);
+          anims.push({ t: 0, dur: 0.42, f: q => { s.position.addScaledVector(off, 0.04); s.material.opacity = 0.85 * (1 - q); s.scale.setScalar(0.13 * (1 - q * 0.5)); },
+            end: () => { fxGroup.remove(s); s.material.dispose(); } });
+        }
+      }
+      if (k - ringT > 0.2) { ringT = k; windRing(p, ahead, 0.1, 1.8, 0.4, 0.6); }   // кольца воздуха вдоль пути
+    }, end: () => disposeObj(arrow) });
+  });
+  // 4) попадание: порыв ветра на каждой поражённой клетке
+  later(T_HIT, () => {
+    for (const [hx, hy] of shot.hits) {
+      const c = cellPos(hx, hy), up = c.clone(); up.y += 1;
+      const ground = c.clone(); ground.y += 0.08; windRing(ground, up, 0.25, 2.2, 0.55, 0.85);
+      const mid = c.clone(); mid.y += 0.5; windRing(mid, up, 0.18, 2.6, 0.5, 0.6);
+      const puff = glowSprite(0xccfbf1, 0.5); puff.position.copy(mid); fxGroup.add(puff);
+      anims.push({ t: 0, dur: 0.45, f: k => { puff.scale.setScalar(0.5 + k * 1.2); puff.material.opacity = 0.9 * (1 - k); }, end: () => { fxGroup.remove(puff); puff.material.dispose(); } });
+    }
+  });
+  // 5) лук исчезает
+  later(T_HIT + 0.35, () => anims.push({ t: 0, dur: 0.3, f: k => bow.scale.setScalar(Math.max(0.01, 1 - easeInOut(k))), end: () => disposeObj(bow) }));
+  return { impact: T_HIT, death: 'shatter' };
+}
+
+/* ---------- Молния стрелка (Шаман орков, Херувим ангелов): со вспышкой сразу бьёт ломаная молния от верхушки
+   стрелка к цели и трещит, перескакивая; на 0,35 с — главный удар (в звуке — удар в самом низу), след и дым ---------- */
+// цвета в режиме «сложения света»: насыщенные и тёмные, иначе на светлой доске всё уходит в белое
+const LIGHTNING_SHOOTERS = { shaman: { core: 0xe8ffe0, glow: 0x2fd61a, halo: 0x0f4a08, branch: 0x6fe85a, flash: 0x9dff8a },
+  cherub: { core: 0xfffbe8, glow: 0xd99a10, halo: 0x4a3204, branch: 0xf2c84a, flash: 0xffe9a8 } };
+function lightningShot(se, shot, col) {
+  const obj = se.obj, top = obj.userData.top || 1.4, tgt = targetOf(shot);
+  const dir = new THREE.Vector3().subVectors(tgt, obj.position).setY(0).normalize();
+  const T_HIT = 0.35, T_END = 0.95;
+  const from = obj.position.clone().addScaledVector(dir, 0.12); from.y = top * 0.95 + 0.1;
+  const hit = new THREE.Vector3(tgt.x, 0.35, tgt.z);
+  anims.push({ t: 0, dur: T_END, f: k => pose(obj, dir, 0, k < 0.2 ? k / 0.2 : 1 - easeInOut((k - 0.2) / 0.8)), end: () => pose(obj, dir, 0) });
+  const hand = glowSprite(col.glow, 0.5); hand.position.copy(from); fxGroup.add(hand);
+  let bolt = null, flip = -1;                             // -1: молния строится в первом же кадре
+  const rebuild = () => {                                // молния каждый раз ломается по-новому — «треск»
+    if (bolt) disposeObj(bolt);
+    const len = from.distanceTo(hit), pts = boltPath(from, hit, Math.max(6, Math.round(len * 4)), 0.35 + len * 0.08);
+    bolt = new THREE.Group(); bolt.add(boltMesh(pts, 0.012, col.core), boltMesh(pts, 0.045, col.glow), boltMesh(pts, 0.13, col.halo));
+    for (let b = 0; b < 2; b++) {
+      const p = pts[1 + Math.floor(Math.random() * (pts.length - 2))];
+      const end = p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.9, -0.2 - Math.random() * 0.5, (Math.random() - 0.5) * 0.9));
+      bolt.add(boltMesh(boltPath(p, end, 4, 0.25), 0.014, col.branch));
+    }
+    fxGroup.add(bolt);
+  };
+  anims.push({ t: 0, dur: T_END, f: k => {
+    const t = k * T_END;
+    if (t - flip > 0.07) { flip = t; rebuild(); }
+    const a = t < T_HIT ? 1 : Math.max(0, 1 - (t - T_HIT) / (T_END - T_HIT)) * (Math.random() < 0.25 ? 0.25 : 1);
+    bolt.traverse(o => { if (o.material) o.material.opacity = a; });
+    hand.scale.setScalar(0.4 + Math.random() * 0.3); hand.material.opacity = a;
+  }, end: () => { if (bolt) disposeObj(bolt); fxGroup.remove(hand); hand.material.dispose(); } });
+  // вспышка в начале — у руки, главный удар — в цели
+  const f0 = glowSprite(col.flash, 0.4); f0.position.copy(from); fxGroup.add(f0);
+  anims.push({ t: 0, dur: 0.25, f: k => { f0.scale.setScalar(0.4 + k * 1.8); f0.material.opacity = 1 - k; }, end: () => { fxGroup.remove(f0); f0.material.dispose(); } });
+  later(T_HIT, () => {
+    const fl = glowSprite(col.flash, 0.6); fl.position.copy(hit); fxGroup.add(fl);
+    anims.push({ t: 0, dur: 0.5, f: k => { fl.scale.setScalar(0.6 + easeOut(k) * 3); fl.material.opacity = 1 - k; }, end: () => { fxGroup.remove(fl); fl.material.dispose(); } });
+    const ring = flat(new THREE.RingGeometry(0.3, 0.4, 48), addMat(col.glow, 0.9), 0.05); ring.position.x = tgt.x; ring.position.z = tgt.z; fxGroup.add(ring);
+    anims.push({ t: 0, dur: 0.5, f: k => { ring.scale.setScalar(0.5 + easeOut(k) * 2.2); ring.material.opacity = 0.9 * (1 - k); }, end: () => disposeObj(ring) });
+    addScorch(tgt);
+    for (let i = 0; i < 4; i++) later(i * 0.1, () => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x3a3a3a, transparent: true, depthWrite: false, opacity: 0.5 }));
+      s.position.set(tgt.x + (Math.random() - 0.5) * 0.3, 0.2, tgt.z + (Math.random() - 0.5) * 0.3); s.scale.setScalar(0.35); fxGroup.add(s);
+      anims.push({ t: 0, dur: 1.4, f: k => { s.position.y = 0.2 + k * 1.3; s.scale.setScalar(0.35 + k); s.material.opacity = 0.5 * (1 - k); }, end: () => { fxGroup.remove(s); s.material.dispose(); } });
+    });
+  });
+  return { impact: T_HIT, death: 'burn' };
+}
+
+/* ---------- Снаряд-сгусток (магия, некромантия, чернила): летит от стрелка к цели по дуге со шлейфом.
+   cfg: { t0 — когда вылетает, fly — время полёта, arc — высота дуги, make() — сам снаряд (Object3D),
+          trail(p) — след в точке p, charge(pos, dur) — что видно у стрелка до вылета, hit(pos) — что в цели } ---------- */
+function orbShot(se, shot, cfg) {
+  const obj = se.obj, top = obj.userData.top || 1.4, tgt = targetOf(shot);
+  const dir = new THREE.Vector3().subVectors(tgt, obj.position).setY(0).normalize();
+  const start = obj.position.clone().addScaledVector(dir, 0.3); start.y = Math.max(0.55, top * 0.7);
+  const end = new THREE.Vector3(tgt.x, 0.45, tgt.z), T_HIT = cfg.t0 + cfg.fly;
+  if (cfg.pose) anims.push({ t: 0, dur: T_HIT, f: k => cfg.pose(obj, dir, k * T_HIT), end: () => pose(obj, dir, 0) });
+  if (cfg.charge && cfg.t0 > 0) cfg.charge(start, cfg.t0);
+  later(cfg.t0, () => {
+    const p0 = start.clone(), orb = cfg.make(); orb.position.copy(p0); fxGroup.add(orb);
+    let tr = 0;
+    anims.push({ t: 0, dur: cfg.fly, f: k => {
+      const p = new THREE.Vector3().lerpVectors(p0, end, k); p.y += Math.sin(k * Math.PI) * cfg.arc;
+      orb.position.copy(p); if (orb.userData.spin) orb.userData.spin(k);
+      if (cfg.trail && k - tr > 0.04) { tr = k; cfg.trail(p); }
+    }, end: () => disposeObj(orb) });
+  });
+  later(T_HIT, () => { for (const [hx, hy] of shot.hits) cfg.hit(cellPos(hx, hy)); });
+  return { impact: T_HIT, death: cfg.death || 'shatter' };
+}
+const fadeSprite = (color, size, pos, dur, grow, rise = 0, blend = true) => {   // тающая искра/облачко
+  const s = blend ? glowSprite(color, size) : new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color, transparent: true, depthWrite: false }));
+  s.scale.setScalar(size); s.position.copy(pos); fxGroup.add(s);
+  const y0 = pos.y, o0 = s.material.opacity;
+  anims.push({ t: 0, dur, f: k => { s.scale.setScalar(size * (1 + k * grow)); s.position.y = y0 + rise * k; s.material.opacity = o0 * (1 - k); }, end: () => { fxGroup.remove(s); s.material.dispose(); } });
+  return s;
+};
+// разлёт частиц-мешей с гравитацией (осколки льда, капли чернил)
+function burstBits(pos, n, makeBit, speed, up, life) {
+  const bits = [];
+  for (let i = 0; i < n; i++) {
+    const m = makeBit(); m.position.copy(pos); fxGroup.add(m);
+    const a = Math.random() * Math.PI * 2, s = speed * (0.5 + Math.random() * 0.7);
+    bits.push({ m, v: new THREE.Vector3(Math.cos(a) * s, up * (0.5 + Math.random()), Math.sin(a) * s), r: new THREE.Vector3(Math.random() * 9, Math.random() * 9, 0) });
+  }
+  let last = 0;
+  anims.push({ t: 0, dur: life, f: k => {
+    const dt = (k - last) * life; last = k;
+    for (const b of bits) {
+      b.v.y -= 9 * dt; b.m.position.addScaledVector(b.v, dt);
+      if (b.m.position.y < 0.05) { b.m.position.y = 0.05; b.v.set(b.v.x * 0.4, -b.v.y * 0.25, b.v.z * 0.4); }
+      b.m.rotation.x += b.r.x * dt; b.m.rotation.y += b.r.y * dt;
+      if (k > 0.6) b.m.scale.setScalar(Math.max(0.01, (1 - k) / 0.4));
+    }
+  }, end: () => bits.forEach(b => disposeObj(b.m)) });
+}
+// Архимаг и Королева эльфов: ледяная магия — сгусток с гудением летит 0,5 с (тон в звуке ползёт вверх),
+// удар — разлёт ледяных осколков и иней, потом долго сыплются искры (в звуке — звонкий ледяной хвост)
+function magicShot(se, shot) {
+  return orbShot(se, shot, { t0: 0, fly: 0.5, arc: 0.35,
+    make: () => {
+      const g = new THREE.Group(), outer = glowSprite(0x7dd3fc, 0.55), core = glowSprite(0xffffff, 0.2);
+      const crys = new THREE.Mesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshStandardMaterial({ color: 0xe0f7ff, emissive: 0x67e8f9, emissiveIntensity: 1.2, metalness: 0.3, roughness: 0.1 }));
+      g.add(outer, core, crys);
+      g.userData.spin = k => { crys.rotation.y = k * 20; crys.rotation.x = k * 11; outer.scale.setScalar(0.45 + Math.sin(k * 40) * 0.08 + k * 0.15); };
+      return g;
+    },
+    trail: p => { fadeSprite(0x67e8f9, 0.22, p, 0.45, -0.5); fadeSprite(0xffffff, 0.08, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2)), 0.6, 0, -0.15); },
+    hit: c => {
+      const m = c.clone(); m.y = 0.45;
+      fadeSprite(0xe0f7ff, 0.7, m, 0.45, 2.5);
+      const ring = flat(new THREE.RingGeometry(0.25, 0.36, 6), addMat(0x7dd3fc, 0.9), 0.05); ring.position.x = c.x; ring.position.z = c.z; fxGroup.add(ring);
+      anims.push({ t: 0, dur: 0.8, f: k => { ring.scale.setScalar(0.6 + easeOut(k) * 2.2); ring.rotation.z = k; ring.material.opacity = 0.9 * (1 - k); }, end: () => disposeObj(ring) });
+      const iceMat = new THREE.MeshStandardMaterial({ color: 0xdff6ff, emissive: 0x38bdf8, emissiveIntensity: 0.6, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.9 });
+      burstBits(m, 14, () => { const b = new THREE.Mesh(new THREE.OctahedronGeometry(0.04 + Math.random() * 0.05), iceMat.clone()); b.scale.y = 1.8; return b; }, 2.2, 2.6, 1.3);
+      for (let i = 0; i < 26; i++) later(Math.pow(Math.random(), 1.6) * 1.8, () => {       // искры инея сыплются
+        const p = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, 0.3 + Math.random() * 1.1, (Math.random() - 0.5) * 1.1));
+        fadeSprite(Math.random() < 0.5 ? 0xffffff : 0x7dd3fc, 0.1, p, 0.5, -0.3, -0.25);
+      });
+    } });
+}
+// Скелет-маг: некромантия — у костлявых рук 0,3 с собирается зелёное пламя (в звуке — призрачный вой нарастает),
+// сгусток с тёмным дымом летит 0,3 с, удар — зелёная вспышка и души-огоньки, кружась, уходят вверх
+function necroShot(se, shot) {
+  return orbShot(se, shot, { t0: 0.3, fly: 0.3, arc: 0.25,
+    pose: (obj, dir, t) => pose(obj, dir, 0, t < 0.3 ? t / 0.3 : Math.max(0, 1 - (t - 0.3) / 0.3)),
+    charge: (pos, dur) => {
+      const g = glowSprite(0x4ade80, 0.1); g.position.copy(pos); fxGroup.add(g);
+      anims.push({ t: 0, dur, f: k => { g.scale.setScalar(0.1 + k * 0.45 + Math.random() * 0.05); }, end: () => { fxGroup.remove(g); g.material.dispose(); } });
+      for (let i = 0; i < 8; i++) later(Math.random() * dur * 0.8, () => {                // огоньки слетаются к рукам
+        const a = Math.random() * Math.PI * 2, p0 = pos.clone().add(new THREE.Vector3(Math.cos(a) * 0.5, (Math.random() - 0.3) * 0.4, Math.sin(a) * 0.5));
+        const s = glowSprite(0x86efac, 0.09); s.position.copy(p0); fxGroup.add(s);
+        anims.push({ t: 0, dur: 0.22, f: k => { s.position.lerpVectors(p0, pos, k); s.material.opacity = 0.4 + k * 0.6; }, end: () => { fxGroup.remove(s); s.material.dispose(); } });
+      });
+    },
+    make: () => {
+      const g = new THREE.Group(), outer = glowSprite(0x22c55e, 0.5), core = glowSprite(0xeaffea, 0.18); g.add(outer, core);
+      g.userData.spin = k => outer.scale.setScalar(0.45 + Math.sin(k * 50) * 0.1);
+      return g;
+    },
+    trail: p => { fadeSprite(0x0f1a12, 0.3, p, 0.6, 0.8, 0.15, false); fadeSprite(0x4ade80, 0.16, p, 0.35, -0.4); },
+    hit: c => {
+      const m = c.clone(); m.y = 0.45;
+      fadeSprite(0x86efac, 0.7, m, 0.45, 2.2);
+      const ring = flat(new THREE.RingGeometry(0.3, 0.4, 40), addMat(0x22c55e, 0.85), 0.05); ring.position.x = c.x; ring.position.z = c.z; fxGroup.add(ring);
+      anims.push({ t: 0, dur: 0.6, f: k => { ring.scale.setScalar(0.5 + easeOut(k) * 2); ring.material.opacity = 0.85 * (1 - k); }, end: () => disposeObj(ring) });
+      for (let i = 0; i < 5; i++) later(i * 0.07, () => {                                  // души уходят вверх по спирали
+        const s = glowSprite(0xbbf7d0, 0.16), a0 = Math.random() * Math.PI * 2; fxGroup.add(s);
+        anims.push({ t: 0, dur: 1.3, f: k => { const a = a0 + k * 7; s.position.set(c.x + Math.cos(a) * 0.25 * (1 - k * 0.5), 0.3 + k * 1.8, c.z + Math.sin(a) * 0.25 * (1 - k * 0.5)); s.material.opacity = Math.min(1, k * 5) * (1 - k); }, end: () => { fxGroup.remove(s); s.material.dispose(); } });
+      });
+    } });
+}
+// Осьминог рыболюдов: чернильный плевок — 0,1 с раздувается (в звуке — вдох), «пфу» и сгусток чернил
+// летит 0,22 с, роняя капли; шлепок — брызги разлетаются, на доске растекается и тает чернильная лужа
+function spitShot(se, shot) {
+  const inkMat = () => new THREE.MeshStandardMaterial({ color: 0x1e1036, roughness: 0.15, metalness: 0.1, emissive: 0x2a0f4a, emissiveIntensity: 0.4 });
+  return orbShot(se, shot, { t0: 0.1, fly: 0.22, arc: 0.45,
+    pose: (obj, dir, t) => pose(obj, dir, t < 0.1 ? -0.0 : 0, t < 0.1 ? t / 0.1 * 0.8 : Math.max(0, 0.8 - (t - 0.1) * 6)),
+    make: () => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), inkMat());
+      m.userData.spin = k => m.scale.set(1 + Math.sin(k * 30) * 0.18, 1 - Math.sin(k * 30) * 0.15, 1.25);
+      return m;
+    },
+    trail: p => {                                         // капли падают из сгустка
+      if (Math.random() < 0.6) return;
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), inkMat()); d.position.copy(p); fxGroup.add(d);
+      const y0 = p.y; anims.push({ t: 0, dur: 0.35, f: k => { d.position.y = Math.max(0.05, y0 - 4 * k * k * 0.35); }, end: () => disposeObj(d) });
+    },
+    hit: c => {
+      const m = c.clone(); m.y = 0.4;
+      burstBits(m, 16, () => new THREE.Mesh(new THREE.SphereGeometry(0.025 + Math.random() * 0.035, 6, 5), inkMat()), 1.8, 2.2, 0.9);
+      const pool = flat(new THREE.CircleGeometry(CELL_W * 0.4, 32), new THREE.MeshBasicMaterial({ color: 0x150a26, transparent: true, opacity: 0.85, depthWrite: false }), 0.035);
+      pool.position.x = c.x; pool.position.z = c.z; pool.renderOrder = 3; fxGroup.add(pool);
+      anims.push({ t: 0, dur: 1.6, f: k => { pool.scale.setScalar(0.3 + easeOut(Math.min(1, k * 3)) * 0.9); pool.material.opacity = 0.85 * (k < 0.6 ? 1 : (1 - k) / 0.4); }, end: () => disposeObj(pool) });
+      for (let i = 0; i < 5; i++) later(0.1 + i * rand(0.04, 0.1), () => {                // пузырьки на луже
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0x3b2a5c, roughness: 0.1, transparent: true, opacity: 0.8 }));
+        b.position.set(c.x + (Math.random() - 0.5) * 0.4, 0.05, c.z + (Math.random() - 0.5) * 0.4); fxGroup.add(b);
+        anims.push({ t: 0, dur: 0.3, f: k => b.scale.setScalar(0.5 + k), end: () => disposeObj(b) });
+      });
+    } });
+}
+const rand = (a, b) => a + Math.random() * (b - a);
 
 /* ---------- анимации Жреца людей ---------- */
 const disposeObj = o => { fxGroup.remove(o); o.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); };
@@ -1100,8 +1447,9 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   const spd = +(FC.SET && FC.SET.animSpeed) || 1;            // скорость анимаций из настроек
   for (let i = anims.length - 1; i >= 0; i--) {
-    const a = anims[i]; a.t += dt * spd; const k = Math.min(1, a.t / a.dur); a.f(k);
-    if (k >= 1) { anims.splice(i, 1); if (a.end) a.end(); }
+    const a = anims[i]; a.t += dt * spd; const k = Math.min(1, a.t / a.dur);
+    try { a.f(k); if (k >= 1) { anims.splice(i, 1); if (a.end) a.end(); } }
+    catch (err) { console.error('анимация', err); const j = anims.indexOf(a); if (j >= 0) anims.splice(j, 1); }   // сломанная анимация убирается, остальные (и игра) идут дальше
   }
   for (const e of pieces.values()) {
     const goal = (e.baseY || 0) + (e.lifted ? 0.18 : 0);   // baseY — высота клетки (тёмные клетки демонической доски утоплены)
@@ -1256,28 +1604,53 @@ function bindCameraUI() {
 }
 
 /* ---------- жеребьёвка: монетка подлетает над центром доски и падает стороной «Б» или «Ч» ---------- */
-function coinFace(letter, fg, bg) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#b8860b'; g.fillRect(0, 0, 256, 256);
-  g.fillStyle = bg; g.beginPath(); g.arc(128, 128, 112, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = '#facc15'; g.lineWidth = 10; g.beginPath(); g.arc(128, 128, 112, 0, Math.PI * 2); g.stroke();
-  g.lineWidth = 3; g.beginPath(); g.arc(128, 128, 92, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 130px "Segoe UI",sans-serif';
-  g.fillText(letter, 128, 136);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+// гербы фракций для монетки (art/coins/<фракция>.jpg — чеканка с камнями/эмалью); грузятся заранее
+const coinImg = {};
+// объёмные гербы (Meshy): models/coins/<фракция>.glb — половинка монеты гербом к +Z, срез в z=0, диаметр 1
+const COIN_3D = ['humans', 'orcs', 'demons', 'undead', 'dwarves'];
+function loadCoinFaces() { for (const f of Object.keys(FC.FACTIONS)) { const im = new Image(); im.src = `art/coins/${f}.jpg`; coinImg[f] = im; } }
+function coinFace(letter, fg, bg, faction) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'), im = faction && coinImg[faction];
+  if (im && im.complete && im.naturalWidth) {
+    g.drawImage(im, 0, 0, 512, 512);
+    // маленькая метка стороны («Б»/«Ч») внизу, на ободке
+    g.fillStyle = bg; g.strokeStyle = '#c08a4a'; g.lineWidth = 6;
+    g.beginPath(); g.arc(256, 452, 40, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 52px "Segoe UI",sans-serif';
+    g.fillText(letter, 256, 456);
+  } else {                                             // запасной вариант без картинки
+    g.fillStyle = '#b8860b'; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = bg; g.beginPath(); g.arc(256, 256, 224, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#facc15'; g.lineWidth = 20; g.beginPath(); g.arc(256, 256, 224, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'bold 260px "Segoe UI",sans-serif';
+    g.fillText(letter, 256, 272);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 function coinToss(first, done) {
   if (!ready) {                                        // модели ещё грузятся (первое открытие сайта на телефоне) — показываем прогресс
     const b = document.getElementById('banner'); if (b) b.innerHTML = `⏳ Загрузка 3D-моделей… ${loadProg()} — после неё бросим монетку`;
     setTimeout(() => coinToss(first, done), 200); return;
   }
-  const R = 0.62;
-  const rim = new THREE.MeshStandardMaterial({ color: 0xd4a017, metalness: 0.85, roughness: 0.3, emissive: 0x3a2a00, emissiveIntensity: 0.4 });
-  const top = new THREE.MeshStandardMaterial({ map: coinFace('Б', '#111827', '#f3f4f6'), metalness: 0.4, roughness: 0.4 });
-  const bot = new THREE.MeshStandardMaterial({ map: coinFace('Ч', '#f3f4f6', '#111827'), metalness: 0.4, roughness: 0.4 });
-  const coin = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.09, 56), [rim, top, bot]);
-  coin.castShadow = true;
+  const R = 0.62, G = FC.UI && FC.UI.G, fac = i => G && G.players && G.players[i] && G.players[i].faction;
+  // сторона «Б» — герб фракции белых, сторона «Ч» — герб фракции чёрных
+  const mA = fac(0) && models['coins/' + fac(0)], mB = fac(1) && models['coins/' + fac(1)];
+  let coin, dispose;
+  if (mA && mB && fac(0) !== fac(1)) {
+    // объёмная монета: две половинки с гербами, спиной к спине (геометрия и материалы общие с кэшем моделей — не удаляем)
+    coin = new THREE.Group();
+    const half = (m, up) => { const s = m.scene.clone(true); s.scale.setScalar(2 * R); s.rotation.set(up ? -Math.PI / 2 : Math.PI / 2, 0, 0); return s; };
+    coin.add(half(mA, true), half(mB, false));
+    dispose = () => {};
+  } else {                                             // плоская монета с картинками гербов (у фракции нет модели или фракции одинаковые)
+    const rim = new THREE.MeshStandardMaterial({ color: 0x8a5a33, metalness: 0.75, roughness: 0.45, emissive: 0x2a1606, emissiveIntensity: 0.4 });
+    const top = new THREE.MeshStandardMaterial({ map: coinFace('Б', '#111827', '#f3f4f6', fac(0)), metalness: 0.35, roughness: 0.5 });
+    const bot = new THREE.MeshStandardMaterial({ map: coinFace('Ч', '#f3f4f6', '#111827', fac(1)), metalness: 0.35, roughness: 0.5 });
+    coin = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.11, 64), [rim, top, bot]);
+    coin.castShadow = true;
+    dispose = () => { coin.geometry.dispose(); [rim, top, bot].forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); };
+  }
   const c0 = cellPos(3.5, 3.5);
   // монетка в «подвесе», развёрнутом к камере, — чтобы буква читалась ровно, откуда бы ни смотрел игрок
   const holder = new THREE.Group();
@@ -1300,7 +1673,7 @@ function coinToss(first, done) {
     anims.push({ t: 0, dur: 0.7, f: k => { ring.scale.setScalar(1 + k * 2.2); ring.material.opacity = 1 - k; coin.position.y = 0.15 + Math.abs(Math.sin(k * Math.PI * 2)) * 0.25 * (1 - k); },
       end: () => { fxGroup.remove(ring); ring.geometry.dispose(); ring.material.dispose(); } });
     later(1.6, () => anims.push({ t: 0, dur: 0.45, f: k => { coin.scale.setScalar(Math.max(0.01, 1 - k)); coin.position.y = 0.15 + k * 0.6; }, end: () => {
-      fxGroup.remove(holder, glow); coin.geometry.dispose(); [rim, top, bot].forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); glow.material.dispose();
+      fxGroup.remove(holder, glow); dispose(); glow.material.dispose();
       if (done) done();
     } }));
   } });
@@ -1313,7 +1686,29 @@ function screenAngle(dx, dy) {
   const aspect = renderer ? renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight) : 1;
   return Math.atan2(b.y - a.y, (b.x - a.x) * aspect);
 }
-FC.GL = { render, coinToss, screenAngle, fxCount: () => fxGroup.children.length, hlCount: () => hlGroup.children.length,
+FC.GL = { render, coinToss, screenAngle,
+  shotDelay: type => BOW_SHOOTERS.has(type) ? 0.7 : 0,   // звук лука ждёт, пока в 3D натянется тетива (щелчок тетивы — в момент выстрела)
+  fxCount: () => fxGroup.children.length, hlCount: () => hlGroup.children.length,
   hlSnap: () => { const r = []; hlGroup.traverse(o => { if (o.material) r.push([o.material.opacity.toFixed(2), !!o.material.userData.slow, o.position.y.toFixed(3), o.parent && o.parent.position.x.toFixed(2)]); }); return r.slice(0, 6); },
-  shot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.6); } };   // fxCount, hlCount, hlSnap, shot — для автопроверки
+  shot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.6); },
+  bowTest: (x, y, tx, ty, close) => {
+    const se = [...pieces.values()].find(e => e.x === x && e.y === y); if (!se) return null;
+    if (close) {                                         // крупный план для проверки: камера сбоку от линии выстрела
+      const a = se.obj.position, b = cellPos(tx, ty), mid = a.clone().lerp(b, 0.35); mid.y = 0.6;
+      const d = b.clone().sub(a).setY(0).normalize(), side = new THREE.Vector3(-d.z, 0, d.x);
+      controls.minDistance = 1; controls.target.copy(mid); camera.position.copy(mid).addScaledVector(side, close).addScaledVector(d, -0.8); camera.position.y += close * 0.45;
+    }
+    return bowShot(se, { hits: [[tx, ty]] });
+  },
+  shotTest: (x, y, tx, ty, type, close) => {             // выстрел любой анимацией (type — тип стрелка) с любой фигуры, для автопроверки
+    const se = [...pieces.values()].find(e => e.x === x && e.y === y); if (!se) return null;
+    if (close) { const a = se.obj.position, b = cellPos(tx, ty), mid = a.clone().lerp(b, 0.5); mid.y = 0.5;
+      const d = b.clone().sub(a).setY(0).normalize(), side = new THREE.Vector3(-d.z, 0, d.x);
+      controls.minDistance = 1; controls.target.copy(mid); camera.position.copy(mid).addScaledVector(side, close); camera.position.y += close * 0.5; }
+    return fireShot(Object.assign({}, se, { type }), { hits: [[tx, ty]] });
+  },
+  obTest: (x, y, tx, ty) => {                            // проверка «Трясины» на любых фигурах (цель тонет по-настоящему, только для автопроверки)
+    const se = [...pieces.values()].find(e => e.x === x && e.y === y), te = [...pieces.values()].find(e => e.x === tx && e.y === ty);
+    if (!se || !te) return null; const r = obeliskSink(se, { hits: [[tx, ty]] }); sinkLater(te.obj, r.impact); return r;
+  } };   // fxCount, hlCount, hlSnap, shot, bowTest — для автопроверки
 if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init); else init();

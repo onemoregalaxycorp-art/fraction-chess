@@ -11,11 +11,11 @@
     'Шах: лидер (Король, Шаман, Филактерий) не может ходить под удар, и нельзя оставлять его под ударом. Мат — поражение. Пат (у соперника нет ни одного допустимого хода, но шаха нет) — поражение того, кто его поставил: ставить пат нельзя.',
     'Ничья: если одна и та же позиция повторилась 3 раза, или прошло 50 ходов каждой стороны без единого взятия (превращение Личем тоже считается взятием). Счётчики появляются вверху, когда ничья близко.',
     'У Демонов нет шаха и мата: Призыватель и Король демонов могут стоять и ходить под удар. Демоны проигрывают, только когда мертвы и Призыватель, и Король демонов (или Король пал, а Призывателю некого принести в жертву). Если Призыватель погиб, а Король жив — игра продолжается.',
-    'Импы появляются у ближайшего Обелиска, когда любая фигура Демонов, кроме Импа, берёт вражескую фигуру.',
+    'Импы появляются у ближайшего Обелиска, только когда вражескую фигуру берёт Демон-страж, Демон-пожиратель или Обелиск.',
     'Нежить: на доске не больше 12 Скелетов — при попытке призвать больше вверху появится предупреждение.',
     'После гибели Короля демонов следующий ход Демонов уходит на жертвоприношение (2-е нажатие на Призывателя). Нет жертвы — поражение.',
     'У каждой фигуры Демонов свой похищенный ход (🎭 на фигуре).',
-    'Орк-воин, Вождь, Хоп-гоблин и Шаман едят две фигуры подряд, если те стоят вплотную друг к другу; у Гоблина, Плута и Всадника этого нет. Дальность Орка-воина — 5 клеток. «Двойной прорыв» через промежуток (2-е нажатие) — у Орка-воина, Вождя орды и Гоблина-плута. Гоблин-плут ходит как слон, прыгает только через своих и после взятия шагает ещё на 1 клетку.',
+    'Орк-воин, Вождь, Хоп-гоблин и Шаман едят две фигуры подряд, если те стоят вплотную друг к другу; у Гоблина, Плута и Всадника этого нет. Вторым взятием можно бить и вражеского лидера — это шах и мат. Дальность Орка-воина — 7 клеток. Всадник ходит как конь плюс «3 вперёд + 1 вбок». «Двойной прорыв» через промежуток (2-е нажатие) — у Орка-воина, Вождя орды и Гоблина-плута. Гоблин-плут ходит как слон, прыгает только через своих и после взятия шагает ещё на 1 клетку.',
     'Перезарядка дальней атаки: после выстрела следующий свой ход без дальней атаки.',
     'Пешка, оказавшаяся на дальнем краю доски любым способом (своим ходом, сдвигом линии, рокировкой, притягиванием, появившись там), сразу превращается.',
     'Проклятие Пожирателя душ держится до конца следующего хода Нежити.',
@@ -32,10 +32,13 @@
       s.onchange = () => descFaction(i);
       descFaction(i);
     }
-    $('startBtn').onclick = () => { tutorMode = false; startGame(); };
+    refreshLocks();
+    $('startBtn').onclick = () => { tutorMode = false; gameAI = null; unlockTarget = null; startGame(); };
+    if ($('unlockBtn')) $('unlockBtn').onclick = unlockMenu;
+    if ($('openAllBtn')) $('openAllBtn').onclick = unlockAll;
     if ($('onlineBtn')) $('onlineBtn').onclick = () => onlineMenu();
     { const m = /[?&]room=([A-Za-z0-9]+)/.exec(location.search); if (m) setTimeout(() => onlineMenu(m[1]), 0); }   // ссылка-приглашение
-    if ($('tutorBtn')) $('tutorBtn').onclick =() => { tutorMode = true; $('ai0').checked = false; $('ai1').checked = true; startGame(); };
+    if ($('tutorBtn')) $('tutorBtn').onclick = () => { tutorMode = true; gameAI = SET.tutorLevel || '1'; unlockTarget = null; $('ai0').checked = false; $('ai1').checked = true; startGame(); };
     if ($('tutorHead')) $('tutorHead').onclick = () => {
       const t = $('tutor'); t.classList.toggle('min'); t.classList.remove('unread');
       $('tutorMin').textContent = t.classList.contains('min') ? '+' : '–';
@@ -75,9 +78,68 @@
   }
   /* ---------- настройки (хранятся в localStorage как fc.set; читает и js/gl/board3d.js) ---------- */
   const SET_DEF = { mm: true, mmOp: 85, mmSize: 'm', hist: true, histOp: 85, tips: true, view: 'iso', train: false, trThreat: true, trDef: false,
-    animSpeed: '1', aiDepth: '5', aiPause: '700', lineConfirm: true, aiV: 2 };
+    animSpeed: '1', aiDepth: '5', aiPause: '700', lineConfirm: true, aiV: 2, talk: true, tutorLevel: '1', allOpen: false, sfx: true, sfxVol: 70, music: true, musicVol: 40 };
   const SET = FC.SET = Object.assign({}, SET_DEF, (() => { try { return JSON.parse(store.get('fc.set') || '{}'); } catch (e) { return {}; } })());
   function saveSet() { store.set('fc.set', JSON.stringify(SET)); }
+
+  /* ---------- уровень компьютера на одну партию (обучение, бой за открытие фракции) ----------
+     '1' — думает на 1 ход вперёд, '3' — на 3 полухода, '5' — на 5 и глубже (пока хватает времени),
+     'dumb' — «Новичок»: думает на 1 ход вперёд, но часто не замечает опасности для своих фигур (слабее уровня '1').
+     null — уровень из настроек («Сила компьютера»). */
+  let gameAI = null, botMoves = 0;
+  const AI_NAME = { dumb: 'Новичок: думает на 1 ход вперёд, но часто не замечает, что его фигура встаёт под удар', '1': 'Лёгкий: думает на 1 ход вперёд', '3': 'Средний: думает на 3 хода вперёд', '5': 'Сложный: думает на 5 ходов вперёд' };
+  function aiPick(G) {
+    if (gameAI === 'dumb') {
+      // «Новичок»: думает на 1 ход вперёд (берёт, атакует, ставит шах, развивает фигуры),
+      // но примерно в 2 случаях из 3 не замечает, что его фигура встаёт под удар или остаётся без защиты
+      botMoves++;
+      if (Math.random() < 0.65) return Promise.resolve(FC.AI.chooseCareless(G, G.turn));
+      FC.AI.depth = 1;
+    } else FC.AI.depth = +(gameAI || SET.aiDepth);
+    return FC.AI.chooseAsync(G, G.turn);
+  }
+
+  /* ---------- открытие фракций: чтобы играть за фракцию, её нужно победить ----------
+     Сначала открыты только Люди. Бой за открытие: вы (белые, своей открытой фракцией) против закрытой фракции (компьютер). */
+  const START_OPEN = ['humans'];
+  const UNLOCK_AI = { elves: 'dumb', orcs: 'dumb', demons: 'dumb', undead: '1', dwarves: '1', chthon: '1', angels: '1', fishfolk: '1', gallars: '1' };
+  let opened = (() => { try { return JSON.parse(store.get('fc.open') || 'null'); } catch (e) { return null; } })() || START_OPEN.slice();
+  let unlockTarget = null, forceFac = null;
+  const isOpen = f => !!SET.allOpen || opened.includes(f);
+  function unlockFaction(f) {
+    if (!opened.includes(f)) { opened.push(f); store.set('fc.open', JSON.stringify(opened)); }
+    refreshLocks();
+  }
+  // открыть все фракции сразу (без боёв за открытие)
+  function unlockAll() {
+    for (const f of Object.keys(FC.FACTIONS)) if (!opened.includes(f)) opened.push(f);
+    store.set('fc.open', JSON.stringify(opened));
+    refreshLocks();
+  }
+  // закрытые фракции в списках выбора — с замком и недоступны
+  function refreshLocks() {
+    if ($('openAllBtn')) $('openAllBtn').style.display = Object.keys(FC.FACTIONS).every(isOpen) ? 'none' : '';
+    for (const i of [0, 1]) {
+      const s = $('f' + i); if (!s || !s.options.length) continue;
+      for (const o of s.options) { const op = isOpen(o.value); o.disabled = !op; o.textContent = (op ? '' : '🔒 ') + FC.FACTIONS[o.value].name; }
+      if (!isOpen(s.value)) { s.value = Object.keys(FC.FACTIONS).find(isOpen); descFaction(i); }
+    }
+  }
+  function unlockMenu() {
+    const ids = Object.keys(FC.FACTIONS), me = isOpen($('f0').value) ? $('f0').value : START_OPEN[0];
+    const rows = ids.map(f => `<div class="ul-row"><b style="color:${FC.FACTIONS[f].color}">${FC.FACTIONS[f].name}</b> — ${isOpen(f) ? '✅ открыта' : '🔒 ' + AI_NAME[UNLOCK_AI[f] || '1']}</div>`).join('');
+    const locked = ids.filter(f => !isOpen(f));
+    modal(`<h2>🔓 Открытие фракций</h2><p>Победите фракцию — и сможете играть за неё. Вы играете белыми за «${FC.FACTIONS[me].name}» (фракция Игрока 1 на экране выбора).</p>${rows}` +
+      (locked.length ? '' : '<p><b>Все фракции открыты!</b></p>'),
+      locked.map(f => ({ label: `⚔ Сразиться: ${FC.FACTIONS[f].name}`, fn: () => unlockBattle(f, me) }))
+        .concat(locked.length ? [{ label: '🔓 Открыть все фракции', fn: () => { unlockAll(); unlockMenu(); } }] : [])
+        .concat([{ label: 'Закрыть' }]));
+  }
+  function unlockBattle(f, me) {
+    tutorMode = false; gameAI = UNLOCK_AI[f] || '1'; unlockTarget = f; forceFac = [me, f];
+    $('ai0').checked = false; $('ai1').checked = true;
+    startGame();
+  }
   if (SET.aiV !== 2) { SET.aiDepth = '5'; SET.aiV = 2; saveSet(); }   // новый ИИ: по умолчанию — «Мастер»
   function applySet() {
     const tl = $('hudTL') && $('game');                     // размер карты нужен и меню/настройкам (они открываются справа от неё)
@@ -85,6 +147,7 @@
     if ($('minimap')) { $('minimap').classList.toggle('hidden', !SET.mm); $('minimap').style.setProperty('--mmop', SET.mmOp / 100); }
     if ($('logDock')) { $('logDock').classList.toggle('hidden', !SET.hist); $('logDock').style.setProperty('--histop', SET.histOp / 100); }
     if (FC.AI) FC.AI.depth = +SET.aiDepth;
+    refreshLocks();
     // все переключатели с одним ключом (в меню и в настройках) показывают одно и то же
     for (const el of document.querySelectorAll('[data-set]')) {
       const k = el.dataset.set, v = SET[k];
@@ -93,6 +156,7 @@
       else el.value = v;
     }
     for (const o of document.querySelectorAll('[data-out]')) o.textContent = SET[o.dataset.out] + '%';
+    if (FC.Music) FC.Music.apply();
   }
   function bindSet() {
     for (const el of document.querySelectorAll('[data-set]')) {
@@ -122,6 +186,12 @@
   }
   function initHud() {
     bindSet();
+    // язык интерфейса (js/i18n.js): переключается сразу, без перезагрузки
+    if ($('langSel') && FC.setLang) {
+      $('langSel').value = FC.LANG;
+      $('langSel').onchange = () => FC.setLang($('langSel').value);
+      FC.onLang = () => { refreshLocks(); if (G) render(); };
+    }
     if (!$('menuBtn')) return;
     $('menuBtn').onclick = e => {
       e.stopPropagation();
@@ -178,11 +248,57 @@
   const diaCache = {};
   const neonDiagram = type => diaCache[type] || (diaCache[type] = `<div class="neon">${diagram(type)}<div class="neon-cap">схема ходов</div></div>`);
 
+  /* ---------- выбор фракции: окно с артом лидера фракции вместо простого списка ---------- */
+  // арт: портрет говорящего персонажа фракции (js/characters.js); если его нет — значок короля
+  function facArt(f) {
+    const ch = FC.Chars, who = ch && ch.C[f] && ch.C[f].who;
+    if (who && ch.PORTRAITS[who]) return { src: ch.PORTRAITS[who].src, who };
+    const F = FC.FACTIONS[f], king = F.back.find(t => FC.PIECES[t].royal || FC.PIECES[t].cls === 'king');
+    return { glyph: king ? FC.PIECES[king].glyph : '♚', who: king };
+  }
+  const artHtml = a => a.src ? `<img src="${a.src}" alt="" draggable="false">` : `<span class="fw-glyph">${a.glyph || '♚'}</span>`;
   function descFaction(i) {
-    const F = FC.FACTIONS[$('f' + i).value];
+    const id = $('f' + i).value, F = FC.FACTIONS[id], a = facArt(id);
     const types = [...new Set(F.back.concat(F.pawn))].map(t => FC.PIECES[t].name);
-    $('fd' + i).innerHTML = `<p>${F.desc}</p><p class="small">${types.join(' · ')}</p>`;
-    $('fd' + i).style.borderColor = F.color;
+    const lead = a.who && FC.PIECES[a.who] ? FC.PIECES[a.who].name : '';
+    const box = $('fd' + i);
+    box.classList.add('fwin');
+    box.style.borderColor = F.color; box.style.setProperty('--fc', F.color);
+    const pc = box.closest('.pcard'); if (pc) { pc.style.setProperty('--fc', F.color); pc.classList.add('fac'); }
+    const grid = box.closest('.setup-grid'); if (grid && $('f0') && $('f1')) grid.classList.toggle('same', $('f0').value === $('f1').value);
+    box.innerHTML = `<div class="fw-art" title="Выбрать фракцию">${artHtml(a)}</div>
+      <div class="fw-body"><div class="fw-name">${F.name}</div>${lead ? `<div class="fw-lead">${lead}</div>` : ''}
+        <p>${F.desc}</p><p class="small">${types.join(' · ')}</p></div>
+      <div class="fw-nav"><button class="fw-prev" title="Предыдущая фракция">‹</button><button class="fw-all">Все фракции</button><button class="fw-next" title="Следующая фракция">›</button></div>`;
+    const step = d => {
+      const ids = Object.keys(FC.FACTIONS).filter(f => isOpen(f) || f === id);
+      const n = ids[(ids.indexOf(id) + d + ids.length) % ids.length];
+      if (n !== id) { $('f' + i).value = n; descFaction(i); }
+    };
+    box.querySelector('.fw-prev').onclick = () => step(-1);
+    box.querySelector('.fw-next').onclick = () => step(1);
+    box.querySelector('.fw-all').onclick = box.querySelector('.fw-art').onclick = () => facPicker(i);
+  }
+  // окно со всеми фракциями: закрытые — с замком
+  function facPicker(i) {
+    let ov = $('facPicker');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'facPicker'; ov.className = 'overlay'; document.body.appendChild(ov); }
+    const cur = $('f' + i).value;
+    const cards = Object.keys(FC.FACTIONS).map(f => {
+      const F = FC.FACTIONS[f], op = isOpen(f);
+      return `<button class="fp-card${op ? '' : ' locked'}${f === cur ? ' cur' : ''}" data-f="${f}" style="--fc:${F.color}">
+        <div class="fp-art">${artHtml(facArt(f))}</div><div class="fp-name">${F.name}</div>${op ? '' : '<div class="fp-lock">🔒 Закрыта</div>'}</button>`;
+    }).join('');
+    ov.innerHTML = `<div class="fp-box"><h2>${i ? 'Чёрные · Игрок 2' : 'Белые · Игрок 1'}: выберите фракцию</h2><div class="fp-grid">${cards}</div><button class="fp-close">Закрыть</button></div>`;
+    ov.classList.remove('hidden');
+    const close = () => ov.classList.add('hidden');
+    ov.onclick = e => { if (e.target === ov) close(); };
+    ov.querySelector('.fp-close').onclick = close;
+    for (const b of ov.querySelectorAll('.fp-card')) b.onclick = () => {
+      const f = b.dataset.f;
+      if (!isOpen(f)) { toast('Эта фракция закрыта: победите её в «Открытии фракций» — или откройте все фракции сразу', '🔒'); return; }
+      $('f' + i).value = f; descFaction(i); close();
+    };
   }
   /* ---------- наставник (режим обучения) ---------- */
   const TUTOR_SIDE = 1;
@@ -196,28 +312,62 @@
     log.scrollTop = log.scrollHeight;
     if ($('tutor').classList.contains('min')) $('tutor').classList.add('unread');   // свёрнуто — мигаем значком
   }
+  // возвращает Promise: в обучении партия начинается после вступительного диалога персонажей
   function tutorStart() {
-    const t = $('tutor'); if (!t) return;
-    t.classList.toggle('hidden', !tutorMode);
-    if (!tutorMode) return;
+    talkStart();
+    const t = $('tutor');
+    if (t) t.classList.toggle('hidden', !tutorMode);
+    if (!tutorMode || !t) {
+      if (talkOn) {                                         // персонажи представляются или говорят друг с другом
+        const r = FC.React.intro(G);
+        if (r.wait) { const game = G; busy = true; return r.done.then(() => { if (game === G) busy = false; }); }
+      }
+      return Promise.resolve();
+    }
     $('tutorLog').innerHTML = '';
     const sp = FC.Tutor.speaker(G, TUTOR_SIDE);
     t.style.setProperty('--tc', sp.color);
     $('tutorAva').textContent = sp.glyph;
     $('tutorName').innerHTML = `${sp.name}<small>наставник · ${G.faction(TUTOR_SIDE).name} (Чёрные)</small>`;
     tutorSay(FC.Tutor.intro(G, TUTOR_SIDE), 'sys');
+    if (!FC.Talk) return Promise.resolve();
+    const game = G;
+    busy = true;
+    return FC.Talk.play('tutorial.intro', tutorCtx()).then(() => { if (game === G) busy = false; });
+  }
+  const tutorCtx = extra => Object.assign({ bot: G.players[TUTOR_SIDE].faction, me: G.players[1 - TUTOR_SIDE].faction }, extra || {});
+  /* реакции персонажей (js/reactions.js): в любой партии — с компьютером, вдвоём за одним устройством, по сети
+     (если не выключены в настройках; в обучении — всегда). Великий механизм говорит «42» в любой партии. */
+  let talkOn = false;
+  function talkStart() {
+    if (!FC.React || !G) { talkOn = false; return; }
+    const vsBot = !net && ai[0] !== ai[1];
+    talkOn = !!FC.Talk && (tutorMode || SET.talk !== false);
+    // против компьютера: человек слева, компьютер справа и говорит чуть чаще; по сети: своя сторона слева;
+    // вдвоём за одним устройством (или компьютер против компьютера): Белые слева, Чёрные справа, поровну
+    const other = tutorMode ? TUTOR_SIDE : net ? 1 - net.side : vsBot ? (ai[1] ? 1 : 0) : 1;
+    const w = tutorMode || vsBot ? [0.4, 0.6] : [0.5, 0.5];
+    FC.React.start(G, { talk: talkOn, sides: [true, true], place: other === 1 ? ['left', 'right'] : ['right', 'left'], weight: other === 1 ? w : [w[1], w[0]] });
   }
 
   function toSetup() {
     if (FC.Net) { if (net) FC.Net.send({ t: 'bye' }); setTimeout(() => { if (!net && !onlineRole) FC.Net.stop(); }, 300); }
     net = null; onlineRole = null; netQueue.length = 0;
+    if (FC.Talk) FC.Talk.skip();
+    gameAI = null; unlockTarget = null;
     G = null; busy = false; sel = null; ctx = null; closeMenu(); setPanel(false); if ($('tutor')) $('tutor').classList.add('hidden'); if ($('pieceBtn')) $('pieceBtn').classList.add('hidden'); $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); }
 
   // online: { f0, f1, first, side } — сетевая партия (side — за какую сторону играет это устройство)
   function startGame(online) {
     net = online ? { side: online.side } : null;
     if (!online) FC.Net && FC.Net.stop();
-    G = new FC.Game(online ? online.f0 : $('f0').value, online ? online.f1 : $('f1').value);
+    const ff = online ? [online.f0, online.f1] : forceFac || [$('f0').value, $('f1').value];
+    forceFac = null; botMoves = 0;
+    if (online) { gameAI = null; unlockTarget = null; }
+    G = new FC.Game(ff[0], ff[1]);
+    { const n = [0, 0]; for (const row of G.board) for (const p of row) if (p) n[p.owner]++; G._stat = { t0: Date.now(), n }; }
+    // имя Короля Галларцев по сети — одно на оба устройства
+    if (online && online.names && FC.gallarName) G.players.forEach((pl, i) => { if (pl.kingName) pl.kingName = FC.gallarName(online.names[i]); });
     ai = online ? [false, false] : [$('ai0').checked, $('ai1').checked];
     if (online) tutorMode = false;
     sel = null; ctx = null; busy = false;
@@ -235,8 +385,8 @@
         G.log(`Бросок монеты: первыми ходят ${FC.COLOR_NAME[first]}`);
         toast(`Выпало «${first ? 'Ч' : 'Б'}» — первыми ходят ${FC.COLOR_NAME[first]} (${G.faction(first).name})` +
           (net ? `. Вы играете за ${FC.COLOR_NAME[net.side]}${first === net.side ? ' — ваш ход' : ''}` : ''), '🪙');
-        tutorStart();
-        render(); maybeAI(); flushNet();
+        render();
+        tutorStart().then(() => { if (game !== G) return; render(); maybeAI(); flushNet(); });
       });
       return;
     }
@@ -254,8 +404,9 @@
       $('coin').classList.add('hidden'); $('setup').classList.add('hidden'); $('game').classList.remove('hidden');
       G.turn = first;
       G.log(`Бросок монеты: первыми ходят ${FC.COLOR_NAME[first]}`);
-      tutorStart();
-      render(); maybeAI();
+      const game = G;
+      render();
+      tutorStart().then(() => { if (game !== G) return; render(); maybeAI(); });
     };
   }
 
@@ -307,6 +458,11 @@
     if (sel && ctx && sel.own && !ai[G.turn]) {
       const acts = ctx.acts.filter(a => onCellOf(a, x, y) && !(la && a.line));
       let ghost = (ctx.ghost || []).filter(a => onCellOf(a, x, y));
+      // повторное нажатие на выбранную фигуру — это 2-е нажатие (способности), а не действие «на месте»
+      // (иначе, например, «Погружение на месте» срабатывало сразу и до способностей Рыболюдов было не добраться)
+      if (sel.mode === 'normal' && x === sel.x && y === sel.y) ghost = [];
+      // если туда можно пойти обычным ходом, нырок туда — только через 2-е нажатие
+      if (ghost.length && acts.length && sel.mode === 'normal') ghost = ghost.filter(a => !a.submerge);
       // 1-е нажатие: если фигура вообще может пойти на эту клетку (например, Король), клик — это ход,
       // а не призыв; призыв туда — только 2-м нажатием на фигуру
       if (ghost.length && sel.mode === 'normal' && G.actionsFor(sel.x, sel.y, 'normal').acts.some(a => a.x === x && a.y === y)) {
@@ -322,6 +478,7 @@
       if (!same) select(x, y, 'normal');
       else if (sel.mode === 'normal' && hasAbility(x, y)) {
         select(x, y, 'special');
+        diveChoice();
         if (shiftActs()) toast('Нажмите на клетку — замерцают её линии, а справа появится джойстик сдвига', '🌀');
       }
       else { sel = null; ctx = null; }
@@ -329,6 +486,16 @@
       return; // фигура стороны, чья очередь ещё не наступила, — ничего не выделяем
     } else { sel = null; ctx = null; }
     render();
+  }
+  // Рыболюди: по 2-му нажатию — выбор между способностью фигуры и нырком
+  function diveChoice() {
+    if (!ctx || !sel || !sel.own) return;
+    const sub = ctx.acts.filter(a => a.submerge), oth = ctx.acts.filter(a => !a.submerge);
+    if (!sub.length || !oth.length) return;
+    const s0 = sel, name = oth[0].label.split(':')[0];
+    const pick = list => () => { if (sel !== s0) return; ctx.acts = list; if (list === sub) ctx.zones = []; render(); };
+    modal('Что сделать?', [{ label: '✨ ' + name, cls: 'k-special', fn: pick(oth) }, { label: '🌊 Нырок', cls: 'k-move', fn: pick(sub) },
+      { label: 'Отмена', fn: () => { if (sel === s0) { sel = null; ctx = null; render(); } } }]);
   }
   // есть ли у фигуры способности по 2-му нажатию (даже если сейчас они недоступны — тогда покажем причину)
   function hasAbility(x, y) {
@@ -516,12 +683,13 @@
       if (!m) { toast('Ход не удалось передать сопернику'); return; }
       if (!FC.Net.send(m)) { toast('Нет связи с соперником — ход не сделан'); return; }
     }
-    setAnim(a); record(a); G.doAction(a); sel = null; ctx = null; afterAction();
+    setAnim(a); record(a); if (FC.React) FC.React.action(G, a); G.doAction(a); sel = null; ctx = null; afterAction();
   }
   // выбор в ожидании (клетка призыва, вариант из списка): применить у себя и сообщить сопернику
   function resolveLocal(pend, i) {
     const list = pend.kind === 'cells' ? pend.cells : pend.options;
     if (net) { if (pend.owner !== net.side) return; FC.Net.send({ t: 'pend', i, h: syncKey() }); }
+    if (FC.Sfx) FC.Sfx.pending(pend, G.players[pend.owner].faction);
     G.resolvePending(list[i]); afterAction();
   }
 
@@ -569,7 +737,7 @@
     if (m.t === 'busy') { onlineWaitClosed('В этой комнате уже идёт игра.'); return; }
     if (m.t === 'hello' && onlineRole === 'host' && !net) {
       if (m.v !== NET_V) { FC.Net.send({ t: 'ver' }); onlineWaitClosed('У друга другая версия игры — пусть обновит страницу.'); return; }
-      const start = { t: 'start', f0: onlinePick, f1: m.f, first: Math.random() < 0.5 ? 0 : 1, v: NET_V };
+      const start = { t: 'start', f0: onlinePick, f1: m.f, first: Math.random() < 0.5 ? 0 : 1, v: NET_V, names: [Math.random(), Math.random()] };
       FC.Net.send(start);
       $('modal').classList.add('hidden');
       startGame(Object.assign({ side: 0 }, start));
@@ -578,7 +746,7 @@
     if (m.t === 'ver') { onlineWaitClosed('У вас и у друга разные версии игры — обновите страницу.'); return; }
     if (m.t === 'start' && onlineRole === 'guest' && !net) {
       $('modal').classList.add('hidden');
-      startGame({ f0: m.f0, f1: m.f1, first: m.first, side: 1 });
+      startGame({ f0: m.f0, f1: m.f1, first: m.first, side: 1, names: m.names });
       return;
     }
     if (m.t === 'bye') { if (net && G) netLost(true); return; }
@@ -597,7 +765,7 @@
       const a = netFind(m);
       if (!a) { netDesync(); return; }
       clearPreview(); $('modal').classList.add('hidden');
-      setAnim(a); record(a); G.doAction(a); sel = null; ctx = null; afterAction();
+      setAnim(a); record(a); if (FC.React) FC.React.action(G, a); G.doAction(a); sel = null; ctx = null; afterAction();
     } else {
       const list = pend && (pend.kind === 'cells' ? pend.cells : pend.options);
       if (!list || !list[m.i]) { netDesync(); return; }
@@ -615,9 +783,9 @@
   }
 
   /* ---------- экран «Онлайн-игра»: создать комнату или войти по коду ---------- */
-  const NET_V = 3;                                           // версия протокола: у обоих игроков должна совпадать
+  const NET_V = 4;                                           // версия протокола: у обоих игроков должна совпадать
   let onlineRole = null, onlinePick = null;
-  const facOptions = sel0 => Object.keys(FC.FACTIONS).map(id => `<option value="${id}"${id === sel0 ? ' selected' : ''}>${FC.FACTIONS[id].name}</option>`).join('');
+  const facOptions = sel0 => Object.keys(FC.FACTIONS).map(id => `<option value="${id}"${id === sel0 ? ' selected' : ''}${isOpen(id) ? '' : ' disabled'}>${isOpen(id) ? '' : '🔒 '}${FC.FACTIONS[id].name}</option>`).join('');
   function onlineMenu(code) {
     if (!FC.Net || !window.WebSocket) { modal('Сетевая игра недоступна в этом браузере.',[{ label: 'Закрыть' }]); return; }
     code = FC.Net.norm(code);
@@ -731,7 +899,7 @@
         const game = G;
         setTimeout(() => {
           if (game !== G) return;   // за это время начали новую партию
-          busy = false; G.resolvePending(FC.AI.resolve(G, pend)); afterAction();
+          busy = false; if (FC.Sfx) FC.Sfx.pending(pend, G.players[pend.owner].faction); G.resolvePending(FC.AI.resolve(G, pend)); afterAction();
         }, 500);
       } else if (pend.kind === 'options') {
         modal(pend.text, pend.options.map((o, i) => ({ label: o.label, fn: () => resolveLocal(pend, i) })), true);
@@ -739,8 +907,22 @@
       return;
     }
     if (G.winner != null) { render(); gameOver(); return; }
+    // действие, не тратящее ход (Галларцы: щёки Хомяка, подсказки Архонта, откат) — ход продолжается
+    const la = G.lastAction;
+    if (la && la.free) {
+      G.lastAction = null;
+      if (la.foresight) showForesight(G.turn);
+      G.checkNoMoves(G.turn);                                // после такого действия ходить может быть уже нечем
+      sel = null; ctx = null; render();
+      if (G.winner != null) { gameOver(); return; }
+      if (FC.React) FC.React.after(G, true);
+      maybeAI();
+      return;
+    }
     G.endTurn(); sel = null; ctx = null; render();
     if (G.winner != null) { gameOver(); return; }
+    if (FC.Sfx && threats()[G.turn]) FC.Sfx.play('check', 0.35);
+    if (FC.React) FC.React.after(G);
     maybeAI();
   }
   function maybeAI() {
@@ -751,12 +933,12 @@
     // компьютер начинает думать сразу (в отдельном потоке), а ходит не раньше выбранной паузы
     setTimeout(() => {
       if (!still()) { busy = false; return; }
-      FC.AI.chooseAsync(G, G.turn).then(a => {
+      aiPick(G).then(a => {
         setTimeout(() => {
           busy = false;
           if (!still() || !a) return;
           if (tutorMode && G.turn === TUTOR_SIDE) { try { tutorSay(FC.Tutor.explainBot(G, G.turn, a).html, 'bot'); } catch (e) { console.warn('tutor', e); } }
-          setAnim(a); record(a); G.doAction(a); afterAction();
+          setAnim(a); record(a); if (FC.React) FC.React.action(G, a); G.doAction(a); afterAction();
         }, Math.max(0, pause - (performance.now() - t0)));
       });
     }, 30);
@@ -768,7 +950,7 @@
     let ok = G.undo();
     // против компьютера — откатываем и его ход, чтобы вернуть ход человеку
     while (ok && ai[G.turn] && !ai[1 - G.turn] && G.history.length) ok = G.undo();
-    tutorSay('↶ Ход отменён — попробуй другой вариант.', 'sys');
+    tutorSay('↶ Ход отменён — попробуй другой вариант.', 'sys'); if (FC.React) FC.React.sync(G);
     sel = null; ctx = null; render();
     if (ai[G.turn] && ai[1 - G.turn]) return;
     maybeAI();
@@ -788,17 +970,69 @@
   }
   function gameOver() {
     const w = G.winner;
+    // звук конца партии: у себя — победа или поражение; два человека за одним экраном — всегда фанфара победителю
+    if (FC.Sfx && !gameOver.talked) {
+      const me = net ? net.side : ai[0] && !ai[1] ? 1 : !ai[0] && ai[1] ? 0 : null;
+      FC.Sfx.play(w === -1 ? 'draw' : me == null || me === w ? 'win' : 'lose', 0.4);
+    }
     const title = w === -1 ? 'Ничья' : `Победа: ${FC.COLOR_NAME[w]} (${G.faction(w).name})`;
     tutorSay(w === TUTOR_SIDE ? `Партия за мной: ${G.winReason}. Отмени пару ходов (↶) и попробуй найти защиту — так учиться быстрее всего.`
       : w === -1 ? `Ничья: ${G.winReason}.` : `Ты победил! ${G.winReason}. Отличная партия!`, 'sys');
     const you = net ? (w === -1 ? '' : w === net.side ? '<p><b>Вы победили!</b></p>' : '<p>Победил соперник.</p>') : '';
-    modal(`<h2>${title}</h2>${you}<p>${G.winReason}</p>`,
-      [{ label: 'Новая игра', fn: toSetup }].concat(net ? [] : [{ label: '↶ Отменить последний ход', fn: undo }]).concat([{ label: 'Посмотреть доску' }]), true);
+    // бой за открытие фракции: победа белыми (игрок) открывает фракцию соперника
+    const ut = unlockTarget, won = !!ut && w === 0 && !ai[0];
+    if (won) unlockFaction(ut);
+    const ulHtml = !ut ? '' : won ? `<p>🔓 <b>Фракция открыта: «${FC.FACTIONS[ut].name}»!</b> Теперь за неё можно играть.</p>`
+      : `<p>Фракция «${FC.FACTIONS[ut].name}» пока не открыта — попробуйте ещё раз.</p>`;
+    // с репликами персонажей — сначала их прощание (в обучении после поражения — ещё и совет), потом
+    // (если фракция открыта) — сцена открытия фракции, потом итоговое окно
+    if (talkOn && FC.React && !gameOver.talked) {
+      const game = G;
+      gameOver.talked = true;
+      FC.React.end(G, tutorMode && w === TUTOR_SIDE ? [{ who: FC.Chars.speaker(G.players[TUTOR_SIDE].faction), side: 'right', text: 'Совет наставника: отмени пару ходов кнопкой <b>↶</b> и поищи защиту — так учиться быстрее всего.' }] : null)
+        .then(() => won && FC.Talk ? FC.Talk.play('faction.unlock', { faction: ut }) : null)
+        .then(() => { gameOver.talked = false; if (game === G && G.winner != null) showEnd(); });
+      return;
+    }
+    showEnd();
+    function showEnd() {
+      const again = ut && !won ? [{ label: '⚔ Сразиться снова', fn: () => unlockBattle(ut, G.players[0].faction) }] : [];
+      modal(endHtml(w, you, ulHtml),
+        again.concat([{ label: 'Новая игра', fn: toSetup }]).concat(net ? [] : [{ label: '↶ Отменить последний ход', fn: undo }]).concat([{ label: 'Посмотреть доску' }]), true, 'endbox');
+    }
+  }
+  // экран конца партии: портрет победителя, его фраза и короткая статистика
+  function endHtml(w, you, ulHtml) {
+    const esc = t => String(t).replace(/<[^>]*>/g, '');
+    const cnt = side => { let n = 0; for (const row of G.board) for (const p of row) if (p && p.owner === side) n++; return n; };
+    const st = G._stat || {};
+    const secs = st.t0 ? Math.round((Date.now() - st.t0) / 1000) : 0;
+    const time = secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : '—';
+    const moves = Math.ceil(G.history.length / 2);
+    const side = i => {
+      const F = G.faction(i), a = facArt(G.players[i].faction);
+      return `<div class="es-side${w === i ? ' won' : w === -1 ? '' : ' lost'}" style="--fc:${F.color}">
+        <div class="es-art">${artHtml(a)}</div><div class="es-name">${FC.COLOR_NAME[i]} · ${F.name}</div>
+        <div class="es-n">${cnt(i)} фиг.${st.n ? ` <small>(было ${st.n[i]})</small>` : ''}</div></div>`;
+    };
+    let quote = '';
+    if (w !== -1 && FC.Chars) {
+      const f = G.players[w].faction, t = FC.Chars.line(f, 'win', { name: G.players[w].kingName });
+      const who = FC.Chars.speaker(f), nm = who && FC.PIECES[who] ? FC.PIECES[who].name : '';
+      if (t) quote = `<blockquote class="es-quote">«${esc(t)}»${nm ? `<cite>— ${nm}</cite>` : ''}</blockquote>`;
+    }
+    const title = w === -1 ? 'Ничья' : `Победа: ${FC.COLOR_NAME[w]}`;
+    return `<div class="es-head${w === -1 ? ' draw' : ''}" style="--fc:${w === -1 ? '#94a3b8' : G.faction(w).color}">
+        <h2>${title}</h2>${you}<p class="es-reason">${G.winReason}</p></div>
+      <div class="es-sides">${side(0)}<div class="es-vs">${w === -1 ? '=' : 'VS'}</div>${side(1)}</div>
+      ${quote}
+      <div class="es-stats"><span>Ходов: <b>${moves}</b></span><span>Время: <b>${time}</b></span></div>${ulHtml}`;
   }
 
   /* ---------- модальное окно ---------- */
-  function modal(html, buttons, noClose) {
+  function modal(html, buttons, noClose, cls) {
     $('modalText').innerHTML = html;
+    const mb = $('modal').querySelector('.modalbox'); if (mb) mb.className = 'modalbox' + (cls ? ' ' + cls : '');
     const box = $('modalBtns'); box.innerHTML = '';
     for (const b of buttons) {
       const el = document.createElement('button');
@@ -829,9 +1063,61 @@
     if (p.mind != null) r.push(['🌀', 'Контроль разума: Аберрации могут один раз сходить этой фигурой']);
     if (FC.PIECES[p.type].mech) r.push([p.armed ? '⚙⚔' : '⚙', p.armed ? 'Механизм (берёт фигуры и после взятия уничтожается)' : 'Механизм']);
     if (p.evolved) r.push(['⬆', 'Достигла края доски: может заражать несколько существ']);
+    if (p.petrified) r.push(['🗿', 'Окаменела: не действует и неуязвима до конца партии']);
+    if (p.subView) r.push(['🌊', 'Под водой: всплывёт после хода соперника']);
+    if (p.surfaced) r.push(['💧', 'Только что всплыла: в этот ход не двигается']);
+    // Галларцы: заряды щёк Хомяка, заморозка подавляющим полем
+    if (p.charge) r.push([`⚡${p.charge}`, `Энергетические щёки: заряды ${p.charge} из 3`]);
+    if (G && G.fieldsOn && !p.subView) { const f = G.find(p.id); if (f && G.frozen(p, f.x, f.y)) r.push(['🧲', 'В подавляющем поле Галларцев: не ходит, не берёт, не использует способности']); }
+    // Рыболюди: какая устрица настоящая — видит только тот, кто за них играет
+    if ((p.type === 'oyster_ill' || (p.type === 'oyster' && G && FC.oysterSecret && FC.oysterSecret(G, p.owner))) && secretVisible(p.owner))
+      r.push(p.type === 'oyster' ? ['★', 'Настоящая Великая устрица (соперник не знает какая)'] : (p.canTake ? ['👻⚔', 'Иллюзия, которая может брать фигуры (соперник не знает, что это иллюзия)'] : ['👻', 'Иллюзия, фигуры не берёт (соперник не знает, что это иллюзия)']));
     return r;
   }
   FC.statusIcons = p => statusIcons(p);
+  // видит ли смотрящий тайны стороны owner (настоящую устрицу): по сети — только свои, против компьютера — только
+  // человек, за одним экраном — только в свой ход
+  function secretVisible(owner) {
+    if (net) return net.side === owner;
+    if (ai[0] !== ai[1]) return !ai[owner];
+    if (ai[0] && ai[1]) return true;
+    const pend = G && G.nextPending();
+    return !!G && (pend ? pend.owner : G.turn) === owner;
+  }
+  FC.secretVisible = secretVisible;
+  /* «Обозримое будущее» Архонта: подсказки видит только игрок за Галларцев, до конца текущего хода */
+  const FORE_COL = { own0: '#3b82f6', own: '#22c55e', opp0: '#ff2d2d', opp: '#991b1b' };
+  let fore = null;
+  function showForesight(owner) {
+    if (!secretVisible(owner)) return;
+    let r;
+    try { r = FC.gallarForesight(G, owner); } catch (e) { console.warn('foresight', e); return; }
+    fore = { G, turnNo: G.turnNo, own: r.own, opp: r.opp };
+    const row = (m, col, tag) => `<div style="margin:3px 0"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${col};margin-right:6px;vertical-align:-1px"></span><b>${tag}</b> ${FC.sq(m.from[0], m.from[1])} → ${FC.sq(m.x, m.y)}: ${m.label}</div>`;
+    const list = (arr, c0, c, t0, t) => arr.length ? arr.map((m, i) => row(m, i ? c : c0, i ? t : t0)).join('') : '<div class="muted">нет ходов</div>';
+    modal(`<h2>🔮 Обозримое будущее</h2><p class="small">Оценка только текущей позиции. Подсказки видны лишь вам и останутся на поле до конца хода.</p>
+      <h3>Ваши ходы</h3>${list(r.own, FORE_COL.own0, FORE_COL.own, '💎 Бриллиантовый:', 'Хороший:')}
+      <h3>Ходы соперника</h3>${list(r.opp, FORE_COL.opp0, FORE_COL.opp, '💎 Бриллиантовый:', 'Хороший:')}`, [{ label: 'Понятно' }]);
+  }
+  // клетки с подсказками: 'x,y' → цвет (у клетки «куда» — кольцо, у клетки «откуда» — точка)
+  function foreMarks() {
+    if (!fore || fore.G !== G || fore.turnNo !== G.turnNo || G.winner != null) { fore = null; return null; }
+    const m = {};
+    const put = (arr, c0, c) => arr.forEach((mv, i) => {
+      const col = i ? c : c0;
+      const k = mv.x + ',' + mv.y, f = mv.from[0] + ',' + mv.from[1];
+      if (!m[k] || !m[k].to) m[k] = { col, to: true };
+      if (!m[f]) m[f] = { col, to: false };
+    });
+    put(fore.own, FORE_COL.own0, FORE_COL.own); put(fore.opp, FORE_COL.opp0, FORE_COL.opp);
+    return m;
+  }
+  // подводные фигуры: клетка → список { p, owner }
+  function underMap() {
+    const m = {};
+    if (G) for (const pl of G.players) for (const u of pl.under || []) (m[u.x + ',' + u.y] = m[u.x + ',' + u.y] || []).push(Object.assign({}, u.p, { subView: true }));
+    return m;
+  }
   function pieceHTML(p, def, extraCls, flat, sty) {
     sty = sty || '';
     const F = FC.FACTIONS[def.faction];
@@ -843,11 +1129,31 @@
     st += statusIcons(p).map(([i, t]) => `<i title="${t}">${i}</i>`).join('');
     const glyph = `<span class="glyph">${def.glyph || FC.GLYPH[def.cls]}︎</span>`;
     if (IS3D && !flat)
-      return `<div class="unit o${p.owner}${extraCls || ''}${def.royal ? ' royal' : ''}" style="--fc:${F.color}${sty}"><div class="ushadow"></div><div class="ubase"></div>` +
-        `<div class="ustand"><div class="ucard">${glyph}<span class="abbr">${def.abbr}</span></div>${st ? `<span class="st">${st}</span>` : ''}</div></div>`;
-    return `<div class="piece o${p.owner}${extraCls || ''}" style="--fc:${F.color}${sty}">${glyph}<span class="abbr">${def.abbr}</span>${st ? `<span class="st">${st}</span>` : ''}</div>`;
+      return `<div class="unit o${p.owner}${extraCls || ''}${def.royal || def.royalLook ? ' royal' : ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}"><div class="ushadow"></div><div class="ubase"></div>` +
+        `<div class="ustand"><div class="ucard">${glyph}<span class="abbr" data-noi18n>${FC.ab ? FC.ab(def) : def.abbr}</span></div>${st ? `<span class="st">${st}</span>` : ''}</div></div>`;
+    return `<div class="piece o${p.owner}${extraCls || ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}">${glyph}<span class="abbr" data-noi18n>${FC.ab ? FC.ab(def) : def.abbr}</span>${st ? `<span class="st">${st}</span>` : ''}</div>`;
+  }
+  // последний ход: откуда и куда (подсвечивается на доске до следующего хода; после отмены — предыдущий)
+  const lastMoves = new WeakMap();
+  function markLast(a) {
+    if (!G) return;
+    let arr = lastMoves.get(G); if (!arr) lastMoves.set(G, arr = []);
+    const h = G.queue.length && G.history.length ? G.history.length - 1 : G.history.length;   // второй шаг того же хода — дополняем
+    const cells = h === G.history.length - 1 && arr[h] ? arr[h].slice() : [];
+    const push = (c, t) => { if (c && c[0] != null) cells.push([c[0], c[1], t]); };
+    if (a.line && a.dir) for (const c of a.line) push(c, 'to');
+    else { push(a.from, 'from'); push([a.x, a.y], 'to'); }
+    arr[h] = cells; arr.length = h + 1;
+  }
+  function lastMap() {
+    const arr = G && lastMoves.get(G), m = {};
+    const cells = arr && arr[G.history.length - 1];
+    if (cells) for (const [x, y, t] of cells) if (!(m[x + ',' + y] === 'to')) m[x + ',' + y] = t;
+    return m;
   }
   function setAnim(a) {
+    markLast(a);
+    if (FC.Sfx) FC.Sfx.action(a, FC.VIEW === 'gl' && a.kind === 'convert' ? 0.3 : FC.VIEW === 'gl' && a.kind === 'ranged' && FC.GL && FC.GL.shotDelay ? FC.GL.shotDelay((G.at(a.from[0], a.from[1]) || {}).type) : 0, G.players[G.turn].faction, (G.at(a.from[0], a.from[1]) || {}).type);   // у взятия своё вступление — трещины, пока фигура подходит   // в 3D удар звучит, когда фигура доходит до жертвы
     anim = { pid: a.pid, from: a.from, hit: (a.kind === 'capture' || a.kind === 'ranged' || a.kind === 'convert') ? (a.hits || [[a.x, a.y]]) : [], kind: a.kind };
   }
   // что подсвечивать на клетке: вид действия, похищенный ход, «особое» (тусклое), число действий
@@ -910,6 +1216,13 @@
       anim = null;
     }
     // WebGL-поле: отдаём модель клеток рендереру three.js
+    const LM = lastMap();
+    const on = new Set();
+    for (const k in map) { const hl = hlFor(map[k]); if (hl.k && hl.k !== 'zone') on.add(hl.k); if (hl.stolen) on.add('stolen'); }
+    if (obst.size) on.add('block');
+    if (G.curses.length) on.add('cursed');
+    if (Object.keys(LM).length) on.add('last');
+    renderLegend(on);
     if (FC.VIEW === 'gl') {
       const cells = [];
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
@@ -917,13 +1230,17 @@
         cells.push({
           x, y, p, def, threatened: !!(p && def.royal && th[p.owner]),
           cursed: G.curses.some(c => c.x === x && c.y === y),
-          hl: map[key] ? hlFor(map[key]) : null, block: obst.has(key), boom: hits.has(key), arrow: arrows[key] || null, pulse: pulse[key] || 0
+          hl: map[key] ? hlFor(map[key]) : null, last: LM[key] || null, block: obst.has(key), boom: hits.has(key), arrow: arrows[key] || null, pulse: pulse[key] || 0
         });
       }
+      const UM = underMap();
+      for (const k in UM) for (const up of UM[k]) { const [x, y] = k.split(',').map(Number); cells.push({ x, y, p: up, def: G.def(up), sub: true, threatened: false }); }
       if (FC.GL) FC.GL.render({ cells, sel, mover, shot, turn: G.turn, game: G });
-      renderMini(map, arrows, th, pulse);
+      renderMini(map, arrows, th, pulse, LM);
       return;
     }
+    const UM2 = underMap();
+    const FM = foreMarks();
     for (let y = 7; y >= 0; y--) for (let x = 0; x < 8; x++) {
       const d = document.createElement('div');
       d.className = 'cell ' + ((x + y) % 2 === 0 ? 'dark' : 'light');
@@ -931,8 +1248,10 @@
       let h = '';
       if (x === 0) h += `<span class="rk">${y + 1}</span>`;
       if (y === 0) h += `<span class="fl">${'abcdefgh'[x]}</span>`;
+      if (LM[x + ',' + y]) d.classList.add('last-' + LM[x + ',' + y]);
       if (G.curses.some(c => c.x === x && c.y === y)) { d.classList.add('cursed'); h += '<span class="curse">☠</span>'; }
       const p = G.board[y][x];
+      for (const up of (UM2[x + ',' + y] || [])) h += pieceHTML(up, G.def(up), ' sub', false, '');
       if (p) {
         const def = G.def(p);
         let cls = def.royal && th[p.owner] ? ' threatened' : '';
@@ -949,6 +1268,8 @@
         if (hl.cnt > 1) h += `<span class="cnt">${hl.cnt}</span>`;
       }
       if (obst.has(x + ',' + y)) h += '<div class="hl k-block"></div>';
+      const fmk = FM && FM[x + ',' + y];
+      if (fmk) h += `<div class="fore${fmk.to ? ' to' : ''}" style="--fc:${fmk.col}"></div>`;
       if (pulse[x + ',' + y]) h += `<div class="shp l${pulse[x + ',' + y]}"></div>`;
       const ar = arrows[x + ',' + y];
       if (ar) h += `<div class="lnarrow" style="transform:rotate(${Math.round(Math.atan2(-ar[1], ar[0]) * 180 / Math.PI)}deg)">➜</div>`;
@@ -985,8 +1306,8 @@
     }
     return cnt;
   }
-  function renderMini(map, arrows, th, pulse) {
-    pulse = pulse || {};
+  function renderMini(map, arrows, th, pulse, LM) {
+    pulse = pulse || {}; LM = LM || {};
     const mm = $('minimap'); if (!mm || !SET.mm) return;
     const me = G.turn;
     let red = {}, green = {};
@@ -999,17 +1320,21 @@
       red = trainCache.red; green = trainCache.green;
     }
     let h = '';
+    const FMM = foreMarks();
     for (let y = 7; y >= 0; y--) for (let x = 0; x < 8; x++) {
       const k = x + ',' + y, p = G.board[y][x];
       let cls = 'mc ' + ((x + y) % 2 === 0 ? 'd' : 'l');
       if (sel && sel.x === x && sel.y === y) cls += ' sel' + (sel.mode === 'special' ? ' sp' : '');
+      if (LM[k]) cls += ' last';
       let inner = '';
       if (pulse[k]) inner += `<span class="shp l${pulse[k]}"></span>`;
+      const fmk = FMM && FMM[k];
+      if (fmk) inner += `<span class="fore${fmk.to ? ' to' : ''}" style="--fc:${fmk.col}"></span>`;
       if (red[k]) inner += `<span class="tr red"></span><span class="tn red">${red[k]}</span>`;
       if (green[k]) inner += `<span class="tr green"></span><span class="tn green">${green[k]}</span>`;
       if (p) {
         const d = G.def(p), F = FC.FACTIONS[d.faction];
-        inner += `<span class="mp o${p.owner}${d.royal ? ' roy' : ''}${d.royal && th[p.owner] ? ' chk' : ''}" style="--fc:${F.color}">${d.glyph || d.abbr}</span>`;
+        inner += `<span class="mp o${p.owner}${d.royal || d.royalLook ? ' roy' : ''}${d.royal && th[p.owner] ? ' chk' : ''}" style="--fc:${F.color}">${d.glyph || (FC.ab ? FC.ab(d) : d.abbr)}</span>`;
       }
       const acts = map[k];
       if (acts) {
@@ -1080,7 +1405,7 @@
     }
     const p = G.at(sel.x, sel.y), d = G.def(p), F = FC.FACTIONS[d.faction];
     const st = [];
-    if (d.royal) st.push('👑 Лидер');
+    if (d.royal || d.royalLook) st.push('👑 Лидер');
     else { const l = G.leader(p.owner); if (l && l.p === p) st.push('👑 Последний лидер (Призыватель пал)'); }
     if (p.cooldown > 0) st.push('⏳ Перезарядка дальней атаки');
     else if (d.ranged) st.push('🎯 Дальняя атака готова');
@@ -1116,8 +1441,18 @@
   function renderLog() { if ($('logDock')) { renderHistory(); return; } $('log').innerHTML =G.logs.slice(-120).reverse().map(l => `<div>${l}</div>`).join(''); }
   const LEGEND = [['move', 'Перемещение'], ['capture', 'Ближнее взятие'], ['ranged', 'Дальняя атака'], ['summon', 'Призыв'], ['revive', 'Воскрешение'],
     ['convert', 'Превращение'], ['special', 'Особый ход'], ['stolen', 'Похищенный ход'], ['block', 'Препятствие'], ['pending', 'Выбор клетки']];
-  function renderLegend() {
-    $('legend').innerHTML = LEGEND.map(([k, t]) => `<span class="lg"><span class="sw k-${k}"></span>${t}</span>`).join('') + '<span class="lg"><span class="sw cursedsw">☠</span>Проклятая клетка</span>';
+  // легенда показывает только те цвета, что горят на доске сейчас; нечего объяснять — легенда скрыта
+  let legendKey = null;
+  function renderLegend(on) {
+    const el = $('legend'); if (!el) return;
+    on = on || new Set();
+    const key = [...on].sort().join(',');
+    if (key === legendKey) return; legendKey = key;
+    const items = LEGEND.filter(([k]) => on.has(k)).map(([k, t]) => `<span class="lg"><span class="sw k-${k}"></span>${t}</span>`);
+    if (on.has('cursed')) items.push('<span class="lg"><span class="sw cursedsw">☠</span>Проклятая клетка</span>');
+    if (on.has('last')) items.push('<span class="lg"><span class="sw k-last"></span>Последний ход</span>');
+    el.innerHTML = items.join('');
+    el.classList.toggle('empty', !items.length);
   }
   function onHover(e) {
     const c = e.target.closest('.cell');

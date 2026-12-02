@@ -175,6 +175,7 @@ body.viewgl #stage { position: absolute; inset: 0; height: auto; min-height: 0; 
 #minimap.hidden { display: none; }
 #minimap .mc { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
 #minimap .mc.l { background: #c8b48c; } #minimap .mc.d { background: #7a5a3a; }
+#minimap .mc.last { box-shadow: inset 0 0 0 100px #facc1566; }
 #minimap .mp { width: 78%; height: 78%; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 2;
   font: 600 calc(var(--mm) / 24)/1 "Segoe UI", sans-serif; letter-spacing: -.5px; overflow: hidden; border: 1.5px solid var(--fc, #888); }
 #minimap .mp.o0 { background: #f1f5f9; color: #0f172a; } #minimap .mp.o1 { background: #111827; color: #f1f5f9; }
@@ -252,3 +253,12 @@ body.viewgl #stage { position: absolute; inset: 0; height: auto; min-height: 0; 
 #piecePanel .schemes .neon .da { inset: 2px; border-width: 1.5px; }
 #piecePanel .schemes .neon .piece.mini { transform: scale(.62); }
 #piecePanel .schemes .neon-cap { font-size: 10px; letter-spacing: .3px; text-transform: none; max-width: 127px; margin: 3px auto 0; line-height: 1.2; }
+
+/* сложность бота в обучении и открытие фракций */
+#setup .tlevel { margin: 8px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 13px; color: #cbd5e1; }
+#setup .tlevel > span { width: 100%; text-align: center; color: #94a3b8; }
+#setup .tlevel label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+#setup .tlevel small { color: #94a3b8; }
+#unlockBtn { background: linear-gradient(135deg, #92400e, #7c2d12); border-color: #fbbf24aa; }
+#unlockBtn small { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; }
+.ul-row { text-align: left; padding: 4px 0; border-bottom: 1px solid #ffffff12; font-size: 14px; }

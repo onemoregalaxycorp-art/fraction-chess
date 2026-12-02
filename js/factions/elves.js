@@ -80,7 +80,7 @@
           if (!G.inB(ax, ay)) break;
           const q = G.at(ax, ay);
           if (!q) continue;
-          if (q.owner === c.side && q.owner === p.owner) {
+          if (q.owner === c.side && q.owner === p.owner && !q.petrified) {
             c.add('special', ax, ay, `Переплетение корней с «${G.name(q)}»`, g => {
               const t = g.board[fy][fx], a = g.board[ay][ax];
               if (k === 1) { g.board[fy][fx] = a; g.board[ay][ax] = t; }
@@ -169,9 +169,9 @@
   });
 
   FC.definePiece('elf_queen', {
-    name: 'Эльфийская королева', faction: 'elves', cls: 'king', abbr: 'Кв', royal: true, ranged: true,
+    name: 'Эльфийская королева', faction: 'elves', cls: 'king', abbr: 'Кв', royal: true, ranged: true, meleeless: true, noCooldown: true,
     rules: ['Ходит на 1 клетку в любую сторону (на свободную).', '2-е нажатие — атака фигуры на одной из 8 соседних клеток; королева при этом не перемещается.',
-      CD, 'Лидер Эльфов: нельзя ходить под шах; мат — поражение.'],
+      'Без перезарядки: может атаковать каждый ход.', 'Лидер Эльфов: нельзя ходить под шах; мат — поражение.'],
     normal(c) { c.leap(FC.ALL8, { capture: false }); },
     special(c) {
       for (const [dx, dy] of FC.ALL8) c.shoot(c.x + dx, c.y + dy, 'Атака соседней клетки');

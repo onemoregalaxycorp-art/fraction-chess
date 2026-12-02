@@ -12,10 +12,14 @@ $html = [IO.File]::ReadAllText((Join-Path $root 'index-gl.html'), $utf8)
 $html = [regex]::Replace($html, '\s*<a class="viewlink"[^>]*>[^<]*</a>', '')
 [IO.File]::WriteAllText((Join-Path $out 'index.html'), $html, $utf8)
 
-$copy = @('manifest.webmanifest', 'css\style.css', 'css\style3d.css', 'css\gl.css', 'css\hud.css', 'css\mobile.css') +
+$copy = @('manifest.webmanifest', 'css\style.css', 'css\style3d.css', 'css\gl.css', 'css\hud.css', 'css\mobile.css', 'css\talk.css') +
   (Get-ChildItem "$root\js" -Recurse -Filter *.js | Where-Object { $_.Name -ne 'camera3d.js' } | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\models" -Recurse -Filter *.glb | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
-  (Get-ChildItem "$root\icons" -Filter *.png | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
+  (Get-ChildItem "$root\icons" -Filter *.png | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\music" -Filter *.mp3 -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\voice" -Recurse -Include *.mp3,*.wav,*.webm -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\art\portraits" -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\art\coins" -Filter *.jpg -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
 foreach ($f in $copy) {
   $dst = Join-Path $out $f
   New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null

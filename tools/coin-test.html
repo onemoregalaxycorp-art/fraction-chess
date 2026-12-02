@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>coin test</title>
+<style>body{margin:0;background:#222} canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../js/vendor/three.module.min.js" } }</script>
+<script type="module">
+// Проверка объёмной монеты жеребьёвки: ?a=humans&b=undead — слева сторона «Б» (сверху), справа «Ч» (снизу)
+import * as THREE from 'three';
+import { GLTFLoader } from '../js/vendor/GLTFLoader.js';
+const q = new URLSearchParams(location.search), A = q.get('a') || 'humans', B = q.get('b') || 'undead', R = 0.62;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(900, 450); r.setScissorTest(true);
+r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2f3a);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.2));
+const l1 = new THREE.DirectionalLight(0xffffff, 2); l1.position.set(1, 3, 2); scene.add(l1);
+const l2 = new THREE.DirectionalLight(0xffffff, 1.5); l2.position.set(-1, -3, 2); scene.add(l2);
+const load = f => new Promise(res => new GLTFLoader().load(`../models/coins/${f}.glb`, g => res(g.scene)));
+const [mA, mB] = await Promise.all([load(A), load(B)]);
+// так же, как в board3d.js coinToss
+const half = (m, up) => { const s = m.clone(true); s.scale.setScalar(2 * R); s.rotation.set(up ? -Math.PI / 2 : Math.PI / 2, 0, 0); return s; };
+const coin = new THREE.Group(); coin.add(half(mA, true), half(mB, false)); coin.rotation.x = +(q.get('rx') || 0); scene.add(coin);
+// камера как у игрока: сбоку-сверху, «вперёд» = -Z
+const top = new THREE.PerspectiveCamera(35, 1, 0.1, 50); top.position.set(0, 2.6, 1.6); top.lookAt(0, 0, 0);
+const bot = new THREE.PerspectiveCamera(35, 1, 0.1, 50); bot.position.set(0, -2.6, 1.6); bot.lookAt(0, 0, 0);
+r.setViewport(0, 0, 450, 450); r.setScissor(0, 0, 450, 450); r.render(scene, top);
+r.setViewport(450, 0, 450, 450); r.setScissor(450, 0, 450, 450); r.render(scene, bot);
+document.title = 'ready';
+</script>

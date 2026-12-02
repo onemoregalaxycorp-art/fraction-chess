@@ -94,3 +94,7 @@
 .view3d .boom { position: absolute; inset: 8%; border-radius: 50%; border: 5px solid #f97316; pointer-events: none;
   transform: translateZ(9px); animation: boom3d .7s ease-out forwards; }
 @keyframes boom3d { from { opacity: 1; transform: translateZ(9px) scale(.3); } to { opacity: 0; transform: translateZ(9px) scale(1.7); } }
+
+/* Рыболюди: подводная фигура и окаменевшая */
+.piece.sub, .unit.sub { opacity: .35; filter: saturate(.6) blur(.4px); z-index: 1; }
+.piece.stone, .unit.stone { filter: grayscale(1) brightness(.85); }

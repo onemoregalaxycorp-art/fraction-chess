@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Общий набор фигур</title>
+<style>body{margin:0;background:#1b1d22;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../js/vendor/three.module.min.js"}}</script>
+<script type="module">
+// Просмотр общего набора классических фигур (js/gl/stdpieces.js): белые спереди, чёрные сзади, медленно вращаются.
+// ?a=угол — фиксированный угол поворота в градусах (без вращения)
+import * as THREE from 'three';
+import { stdPiece } from '../js/gl/stdpieces.js';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; document.body.append(r.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0x2a2d34);
+sc.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.6));
+const d = new THREE.DirectionalLight(0xffffff, 2.6); d.position.set(3, 6, 5); d.castShadow = true; sc.add(d);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x3a3e46 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; sc.add(floor);
+const SH = ['pawn', 'pawn_up', 'knight', 'bishop', 'rook', 'queen', 'king'], all = [];
+[[0xefe8d8, 0.9], [0x1d2029, -0.9]].forEach(([c, z]) => SH.forEach((s, i) => {
+  const g = stdPiece(s, new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.2, emissive: 0x3b82f6, emissiveIntensity: 0.02 }));
+  g.position.set((i - 3) * 0.8, 0, z); sc.add(g); all.push(g);
+}));
+const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 100);
+cam.position.set(0, 2.6, 7.6); cam.lookAt(0, 0.55, 0);
+const fixed = new URLSearchParams(location.search).get('a');
+r.setAnimationLoop(t => { all.forEach(g => g.rotation.y = fixed != null ? fixed * Math.PI / 180 : t / 2500); r.render(sc, cam); });
+</script>

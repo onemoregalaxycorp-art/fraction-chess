@@ -156,7 +156,8 @@
   }
   function stop() { handler = null; leave(); }
   function link(code) {
-    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
+    // локально (exe) и в Android-приложении (appassets.androidplatform.net) ведём друга на сайт игры
+    const local = /^(localhost|127\.0\.0\.1|\[::1\]|appassets\.androidplatform\.net)$/.test(location.hostname) || location.protocol === 'file:';
     return (local ? SITE : location.origin + location.pathname) + '?room=' + code;
   }
   window.addEventListener('beforeunload', () => { if (peerId) raw({ t: 'bye' }); for (const b of pool) b.close(); });

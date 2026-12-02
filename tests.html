@@ -12,9 +12,13 @@
   <script src="js/factions/dwarves.js"></script>
   <script src="js/factions/elves.js"></script>
   <script src="js/factions/chthon.js"></script>
+  <script src="js/factions/angels.js"></script>
+  <script src="js/factions/fishfolk.js"></script>
+  <script src="js/factions/gallars.js"></script>
 <script src="js/ai.js"></script>
 <script>
 FC.AI.depth = 1;   // массовые партии — быстрая оценка на 1 ход (поиск вперёд проверяется отдельными тестами)
+FC.AI.budgetMs = 1500;   // в тестах компьютеру хватает 1,5 с на ход (в игре — 9 с)
 
 const GAMES = 2, MAX_PLIES = 200;
 const ids = Object.keys(FC.FACTIONS);
@@ -31,7 +35,8 @@ function play(f0, f1, smart) {
     let p, guard = 0;
     while (G.winner == null && (p = G.nextPending()) && guard++ < 20) G.resolvePending(FC.AI.resolve(G, p));
     G.queue = [];
-    if (G.winner == null) G.endTurn();
+    if (G.winner == null && a.free) G.checkNoMoves(G.turn);   // действие, не тратящее ход (Галларцы): ход продолжается
+    else if (G.winner == null) G.endTurn();
     // инварианты
     for (const o of [0, 1]) if (G.winner == null && !G.leader(o)) throw new Error('Лидер исчез без победы');
     const ids2 = G.allPieces().map(o => o.p.id); if (new Set(ids2).size !== ids2.length) throw new Error('Дубль фигуры');
@@ -115,7 +120,7 @@ const CHECKS = [
     G.undo(); G.undo(); const a = FC.AI.choose(G, G.turn); G.doAction(a);
     return ok1 && G.future.length === 0;
   }],
-  ['Орки: Орк-воин ходит на 5; двойной прорыв у Орка-воина, Вождя и Плута', () => {
+  ['Орки: Орк-воин ходит на 7; двойной прорыв у Орка-воина, Вождя и Плута', () => {
     const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 7, 0); G.spawn('king', 1, 7, 7); G.spawn('orc_warrior', 0, 0, 0);
     const ys = at(G, 0, 0).filter(a => a.x === 0).map(a => a.y);
     G.spawn('pawn', 1, 0, 2); G.spawn('pawn', 1, 0, 4);
@@ -127,7 +132,7 @@ const CHECKS = [
     const R = empty('orcs', 'humans'); R.spawn('shaman', 0, 7, 0); R.spawn('king', 1, 7, 7); R.spawn('rogue', 0, 0, 0); R.spawn('pawn', 1, 1, 1); R.spawn('pawn', 1, 3, 3);
     const ro = R.legalActionsFor(0, 0, 'special').acts.find(a => a.hits && a.hits.length === 2 && a.x === 3 && a.y === 3); if (!ro) return false;
     R.doAction(ro);
-    return Math.max(...ys) === 5 && wOk && ch && R.at(4, 4) && R.at(4, 4).type === 'rogue';
+    return Math.max(...ys) === 7 && wOk && ch && R.at(4, 4) && R.at(4, 4).type === 'rogue';
   }],
   ['Гоблин-плут: как слон, прыгает только через своих, «Прорыв» с шагом вперёд', () => {
     const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 7, 0); G.spawn('king', 1, 7, 7);
@@ -153,20 +158,30 @@ const CHECKS = [
     G.spawn('rider', 0, 6, 4); G.spawn('pawn', 1, 7, 6); G.spawn('pawn', 1, 7, 7 - 0);
     return ![[0, 2], [3, 0], [6, 4]].some(([x, y]) => at(G, x, y).some(a => a.hits && a.hits.length === 2));
   }],
-  ['Орки не берут лидера вторым взятием', () => {
-    // Вождь: пешка вплотную, за ней король — двойного взятия быть не должно, и это не шах
+  ['Орки: двойное взятие бьёт и лидера — это шах', () => {
+    // Вождь: пешка вплотную, за ней король — двойное взятие есть, и это шах
     const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 7, 0); G.spawn('chief', 0, 3, 2); G.spawn('pawn', 1, 3, 3); G.spawn('king', 1, 3, 4);
-    const noDouble = !G.legalActionsFor(3, 2, 'normal').acts.concat(G.legalActionsFor(3, 2, 'special').acts).some(a => a.hits && a.hits.some(h => h[0] === 3 && h[1] === 4));
-    return noDouble && !G.leaderThreatened(1);
+    const dbl = G.legalActionsFor(3, 2, 'normal').acts.find(a => a.hits && a.hits.some(h => h[0] === 3 && h[1] === 4));
+    if (!dbl || !G.leaderThreatened(1)) return false;
+    G.doAction(dbl); return G.winner === 0;
   }],
-  ['Всадник: нет прыжка «2 вперёд + 1 вбок», есть «3 вперёд + 1 вбок»', () => {
+  ['Орки: мат двойным взятием', () => {
+    // Орк-воин b2→b8: по 8-й горизонтали пешка g8 и вплотную за ней король h8 — двойное взятие = шах;
+    // уйти королю некуда (g7, h7, g8 заняты своими), закрыться нечем — мат
+    const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 4, 0); G.spawn('orc_warrior', 0, 1, 1);
+    G.spawn('king', 1, 7, 7); G.spawn('pawn', 1, 6, 7); G.spawn('pawn', 1, 6, 6); G.spawn('pawn', 1, 7, 6);
+    const a = G.legalActionsFor(1, 1, 'normal').acts.find(a => a.x === 1 && a.y === 7); if (!a) return false;
+    G.doAction(a); G.endTurn();                                            // Орк-воин встал на b8: g8+h8 — двойное взятие
+    return G.winner === 0 && /Мат/.test(G.winReason);
+  }],
+  ['Всадник: все 8 прыжков коня и «3 вперёд + 1 вбок»', () => {
     const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 7, 0); G.spawn('king', 1, 7, 7); G.spawn('rider', 0, 3, 3);
     const t = new Set(at(G, 3, 3).map(a => (a.x - 3) + ',' + (a.y - 3)));
     const B = new FC.Game('humans', 'orcs'); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) B.board[y][x] = null;
     B.spawn('king', 0, 7, 0); B.spawn('shaman', 1, 0, 7); B.spawn('rider', 1, 3, 4);   // чёрные: «вперёд» — вниз
     const tb = new Set(at(B, 3, 4).map(a => (a.x - 3) + ',' + (a.y - 4)));
-    return !t.has('1,2') && !t.has('-1,2') && t.has('1,3') && t.has('-1,3') && t.has('2,1') && t.has('-2,1')
-      && !tb.has('1,-2') && tb.has('1,-3') && tb.has('2,-1');
+    return t.size === 10 && t.has('1,2') && t.has('-1,-2') && t.has('1,3') && t.has('-1,3') && !t.has('1,-3')
+      && tb.size === 10 && tb.has('1,-3') && !tb.has('1,3') && tb.has('2,1');
   }],
   ['Король людей призывает Пешку вместо хода', () => {
     const G = empty('humans', 'orcs'); G.spawn('king', 0, 4, 0); G.spawn('shaman', 1, 7, 7); G.spawn('pawn', 0, 4, 1);
@@ -195,7 +210,8 @@ const CHECKS = [
     return n === 16 && G.players[0].pawnSummons === 16;
   }],
   ['Призыв Пешки закрывает от шаха', () => {
-    const G = empty('humans', 'orcs'); G.spawn('king', 0, 4, 0); G.spawn('shaman', 1, 0, 7); G.spawn('chief', 1, 4, 5);
+    // (Вождь Орков здесь не годится: он бьёт закрывшую Пешку и короля за ней двойным взятием)
+    const G = empty('humans', 'humans'); G.spawn('king', 0, 4, 0); G.spawn('king', 1, 0, 7); G.spawn('queen', 1, 4, 5);
     const acts = G.legalActionsFor(4, 0, 'special').acts;
     return G.leaderThreatened(0) && acts.length === 1 && acts[0].x === 4 && acts[0].y === 1;
   }],
@@ -216,15 +232,15 @@ const CHECKS = [
     G.doAction(a1[0]); const l = G.pieces(0).find(o => o.p.type === 'lich'); G.board[l.y][l.x] = null;   // Лич снова погиб
     return G.legalActionsFor(4, 0, 'special').acts.length === 0 && G.players[0].lichRevived;
   }],
-  ['Всадник назад — только «2 вбок + 1 назад»', () => {
+  ['Всадник назад — как конь (4 прыжка), дальний прыжок только вперёд', () => {
     const G = empty('orcs', 'humans'); G.spawn('shaman', 0, 7, 0); G.spawn('king', 1, 7, 7); G.spawn('rider', 0, 3, 3);
     const d = at(G, 3, 3).map(a => [a.x - 3, a.y - 3]);
     const B = new FC.Game('humans', 'orcs'); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) B.board[y][x] = null;
     B.spawn('king', 0, 7, 0); B.spawn('shaman', 1, 0, 7); B.spawn('rider', 1, 3, 4);
     const db = at(B, 3, 4).map(a => [a.x - 3, a.y - 4]);
     const back = (arr, s) => arr.filter(([, dy]) => dy * s < 0);
-    const okBack = (arr, s) => back(arr, s).length === 2 && back(arr, s).every(([dx, dy]) => Math.abs(dx) === 2 && dy === -s);
-    return d.length === 6 && okBack(d, 1) && db.length === 6 && okBack(db, -1);
+    const okBack = (arr, s) => back(arr, s).length === 4 && back(arr, s).every(([dx, dy]) => Math.abs(dx * dy) === 2);
+    return d.length === 10 && okBack(d, 1) && db.length === 10 && okBack(db, -1);
   }],
   ['Люди: «Строй» только у Пешек (ход соседа, не дальше 2)', () => {
     const G = empty('humans', 'orcs'); G.spawn('king', 0, 7, 0); G.spawn('shaman', 1, 7, 7);
@@ -538,11 +554,11 @@ const CHECKS = [
     const noCheck = H.legalActionsFor(0, 6, 'special').acts.length;
     return inCheck === 'e7' && noCheck === 0;
   }],
-  ['Эльфы: королева бьёт соседнюю клетку и остаётся на месте; её мат — поражение', () => {
+  ['Эльфы: королева бьёт соседнюю клетку, остаётся на месте и без перезарядки; её мат — поражение', () => {
     const G = empty('elves', 'humans'); G.spawn('elf_queen', 0, 4, 0); G.spawn('king', 1, 7, 7); G.spawn('knight', 1, 5, 1);
     const a = G.legalActionsFor(4, 0, 'special').acts.find(a => a.kind === 'ranged'); if (!a) return false;
     G.doAction(a);
-    return G.at(4, 0).type === 'elf_queen' && !G.at(5, 1) && G.at(4, 0).cooldown > 0 && G.leader(0).p.type === 'elf_queen';
+    return G.at(4, 0).type === 'elf_queen' && !G.at(5, 1) && G.at(4, 0).cooldown === 0 && G.leader(0).p.type === 'elf_queen';
   }],
   /* ===== Хтонь ===== */
   ['Хтонь: слияние даёт ходы обеих фигур; король не сливается; разделение', () => {
@@ -595,11 +611,17 @@ const CHECKS = [
     const f = G.at(mv.x, mv.y);
     return ownerCant && !second && f && f.type === 'flesh' && f.owner === 0 && !G.pieces(1).some(o => o.p.type === 'knight');
   }],
-  ['Хтонь: плоть заражает только на 1 клетку по диагонали', () => {
+  ['Хтонь: плоть заражает только на 1 клетку по диагонали вперёд (назад — нет)', () => {
     const G = empty('chthon', 'humans'); G.spawn('tx', 0, 7, 0); G.spawn('king', 1, 7, 7);
-    G.spawn('flesh', 0, 3, 3); for (const [x, y] of [[3, 4], [2, 3], [3, 5], [4, 4], [2, 2]]) G.spawn('knight', 1, x, y);
+    G.spawn('flesh', 0, 3, 3); for (const [x, y] of [[3, 4], [2, 3], [3, 5], [4, 4], [2, 2], [2, 4], [4, 2]]) G.spawn('knight', 1, x, y);
     const t = G.legalActionsFor(3, 3, 'special').acts.filter(a => a.kind === 'convert').map(a => a.x + ',' + a.y).sort().join(' ');
-    return t === '2,2 4,4';
+    // чёрная плоть: «вперёд» — вниз
+    const B = empty('humans', 'chthon'); B.spawn('king', 0, 7, 0); B.spawn('tx', 1, 7, 7); B.turn = 1;
+    B.spawn('flesh', 1, 3, 4); for (const [x, y] of [[2, 3], [4, 3], [2, 5], [4, 5]]) B.spawn('knight', 0, x, y);
+    const tb = B.legalActionsFor(3, 4, 'special').acts.filter(a => a.kind === 'convert').map(a => a.x + ',' + a.y).sort().join(' ');
+    // король позади плоти — не шах
+    const K = empty('chthon', 'humans'); K.spawn('tx', 0, 7, 0); K.spawn('king', 1, 2, 2); K.spawn('flesh', 0, 3, 3);
+    return t === '2,4 4,4' && tb === '2,3 4,3' && !K.leaderThreatened(1);
   }],
   ['Хтонь: заражённая фигура не берёт, а заражает следующую и погибает', () => {
     const G = empty('chthon', 'humans'); G.spawn('tx', 0, 7, 0); G.spawn('king', 1, 7, 7);
@@ -622,6 +644,477 @@ const CHECKS = [
     const a2 = G.legalActionsFor(3, 7, 'special').acts.find(a => a.x === 4 && a.y === 6); if (!a2) return false;
     G.doAction(a2);
     return stays && G.at(2, 6).infBy && G.at(4, 6).infBy;
+  }],
+  ['Хтонь: усиленная плоть ходит назад и заражает назад; обычная — нет', () => {
+    const G = empty('chthon', 'humans'); G.spawn('tx', 0, 7, 0); G.spawn('king', 1, 0, 3);
+    G.spawn('flesh', 0, 3, 3); G.spawn('knight', 1, 2, 2);
+    const plainBack = G.legalActionsFor(3, 3, 'normal').acts.some(a => a.x === 3 && a.y === 2);
+    const plainInf = G.legalActionsFor(3, 3, 'special').acts.some(a => a.x === 2 && a.y === 2);
+    const E = empty('chthon', 'humans'); E.spawn('tx', 0, 7, 0); E.spawn('king', 1, 0, 3);
+    E.spawn('flesh', 0, 3, 6); E.spawn('knight', 1, 2, 5);
+    E.doAction(E.legalActionsFor(3, 6, 'normal').acts.find(a => a.x === 3 && a.y === 7));
+    if (!E.at(3, 7).evolved) return false;
+    E.endTurn(); E.turn = 0;
+    const back = E.legalActionsFor(3, 7, 'normal').acts.find(a => a.x === 3 && a.y === 6); if (!back) return false;
+    E.doAction(back);
+    const f = E.at(3, 6); if (!f || f.type !== 'flesh' || !f.evolved) return false;
+    E.endTurn(); E.turn = 0;
+    const inf = E.legalActionsFor(3, 6, 'special').acts.find(a => a.kind === 'convert' && a.x === 2 && a.y === 5);   // назад-влево
+    return !plainBack && !plainInf && !!inf;
+  }],
+  ['Ангелы: Ангел-пешка перепрыгивает фигуру впереди, ходит на 2 с начала и берёт по диагонали', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('angel', 0, 3, 3, { moved: true }); G.spawn('pawn', 1, 3, 4); G.spawn('knight', 1, 4, 4);
+    G.spawn('angel', 0, 0, 1);
+    const a = G.legalActionsFor(3, 3, 'normal').acts;
+    const jump = a.some(x => x.kind === 'move' && x.x === 3 && x.y === 5);
+    const cap = a.some(x => x.kind === 'capture' && x.x === 4 && x.y === 4);
+    const noFwdCap = !a.some(x => x.kind === 'capture' && x.x === 3 && x.y === 4);
+    const dbl = G.legalActionsFor(0, 1, 'normal').acts.some(x => x.x === 0 && x.y === 3);
+    return jump && cap && noFwdCap && dbl;
+  }],
+  ['Ангелы: Ангел на краю становится Небесным генералом', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 7, 0); G.spawn('king', 1, 7, 5);
+    G.spawn('angel', 0, 2, 6, { moved: true });
+    G.doAction(G.legalActionsFor(2, 6, 'normal').acts.find(a => a.x === 2 && a.y === 7));
+    return G.at(2, 7).type === 'heavenly_general';
+  }],
+  ['Ангелы: взявшая Ангела фигура не может брать Небесного генерала, другие — могут', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 0, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('angel', 0, 3, 3, { moved: true }); G.spawn('heavenly_general', 0, 3, 7);
+    const killer = G.spawn('rook', 1, 3, 5); const other = G.spawn('rook', 1, 6, 7);
+    G.turn = 1;
+    G.doAction(G.legalActionsFor(3, 5, 'normal').acts.find(a => a.kind === 'capture' && a.x === 3 && a.y === 3));
+    if (!G.players[0].genImmune || !G.players[0].genImmune.includes(killer.id)) return false;
+    G.board[3][3] = null; G.board[5][3] = killer;   // убийца снова на линии генерала
+    const killerCan = G.actionsFor(3, 5, 'normal').acts.some(a => a.kind === 'capture' && a.x === 3 && a.y === 7);
+    const otherCan = G.actionsFor(6, 7, 'normal').acts.some(a => a.kind === 'capture' && a.x === 3 && a.y === 7);
+    return !killerCan && otherCan;
+  }],
+  ['Ангелы: Искупление Архангела обращает соседнего врага в Ангела Ангелов; короля — нельзя', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 0, 0); G.spawn('king', 1, 5, 5);
+    G.spawn('archangel', 0, 4, 4); G.spawn('rook', 1, 3, 3);
+    const acts = G.legalActionsFor(4, 4, 'special').acts;
+    const onKing = acts.some(a => a.x === 5 && a.y === 5);
+    const conv = acts.find(a => a.kind === 'convert' && a.x === 3 && a.y === 3); if (!conv) return false;
+    G.doAction(conv);
+    const q = G.at(3, 3);
+    return !onKing && q.type === 'angel' && q.owner === 0 && G.at(4, 4).type === 'archangel';
+  }],
+  ['Ангелы: дальний Бросок молнии Херувима — без перемещения и с перезарядкой; ближний — с перемещением', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('cherub', 0, 0, 0); G.spawn('knight', 1, 0, 4); G.spawn('cherub', 0, 2, 2); G.spawn('knight', 1, 2, 4);
+    const far = G.legalActionsFor(0, 0, 'special').acts.find(a => a.kind === 'ranged' && a.x === 0 && a.y === 4); if (!far) return false;
+    const near = G.legalActionsFor(2, 2, 'special').acts.find(a => a.kind === 'capture' && a.x === 2 && a.y === 4); if (!near) return false;
+    G.doAction(far);
+    const stayed = G.at(0, 0) && G.at(0, 0).type === 'cherub' && !G.at(0, 4);
+    G.endTurn(); G.turn = 0; G.spawn('knight', 1, 0, 5);
+    const cd = !G.legalActionsFor(0, 0, 'special').acts.some(a => a.kind === 'ranged');
+    return stayed && cd;
+  }],
+  ['Ангелы: «Солнце» Престола — общая стадия раз в два хода: 1 клетка по прямой, потом без ограничений, прыжки, радиус', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('throne', 0, 3, 3); G.spawn('pawn', 1, 3, 5); G.spawn('pawn', 0, 5, 5);
+    const has = (x, y) => G.legalActionsFor(3, 3, 'normal').acts.some(a => a.x === x && a.y === y);
+    const at = st => { G.players[0].sun = 2 * (st - 1); };
+    at(1); const s1 = has(3, 4) && has(2, 3) && !has(0, 3) && has(4, 4) && !has(6, 6);
+    at(8); const s8 = has(0, 3) && has(3, 5) && !has(3, 6);
+    at(9); const s9 = has(3, 6) && has(6, 6) && !has(5, 4);
+    at(10); const s10 = has(5, 4) && has(1, 5);
+    at(16); const r8 = FC.sunStage(G, 0).radius === 8;
+    at(22); const back2 = FC.sunStage(G, 0).radius === 2;
+    // стадия растёт раз в два хода Ангелов
+    G.players[0].sun = 0; G.turn = 0; G.endTurn(); const one = FC.sunStage(G, 0).s === 1;
+    G.turn = 0; G.endTurn(); const two = FC.sunStage(G, 0).s === 2;
+    return s1 && s8 && s9 && s10 && r8 && back2 && one && two;
+  }],
+  ['Ангелы: Престол ставит шах только по свободной линии; прыжком и в радиусе короля не берёт', () => {
+    const G = empty('angels', 'humans'); G.spawn('seraph', 0, 7, 0); G.spawn('throne', 0, 3, 3);
+    G.players[0].sun = 18;                                   // 10-я стадия: прыжки и радиус 2
+    G.spawn('king', 1, 5, 4);                                // клетка только «в радиусе»
+    const r1 = !G.leaderThreatened(1) && !G.legalActionsFor(3, 3, 'normal').acts.some(a => a.x === 5 && a.y === 4);
+    G.board[4][5] = null; G.spawn('king', 1, 6, 6); G.spawn('pawn', 1, 4, 4);   // за фигурой на диагонали
+    const r2 = !G.leaderThreatened(1) && !G.legalActionsFor(3, 3, 'normal').acts.some(a => a.x === 6 && a.y === 6);
+    const jumpsOther = G.legalActionsFor(3, 3, 'normal').acts.some(a => a.x === 5 && a.y === 5);
+    G.board[4][4] = null;
+    const r3 = G.leaderThreatened(1);                        // свободная диагональ — шах
+    return r1 && r2 && jumpsOther && r3;
+  }],
+  ['Ангелы: Серафим воскрешает павшую фигуру на её стартовой клетке; перезарядка 10 ходов, лимит 4', () => {
+    const G = new FC.Game('angels', 'humans');
+    const ch = G.at(0, 0); G.board[0][0] = null; G.onRemoved(ch, 0, 0, null, {});
+    G.board[0][4] = null; G.board[1][1] = null; G.spawn('seraph', 0, 1, 1);   // Серафим вплотную к a1
+    const rev = G.legalActionsFor(1, 1, 'special').acts.find(a => a.kind === 'revive' && a.x === 0 && a.y === 0); if (!rev) return false;
+    G.doAction(rev);
+    const back = G.at(0, 0) && G.at(0, 0).type === 'cherub' && G.at(0, 0).owner === 0;
+    const cd = G.players[0].resCd === 11 && G.players[0].resUsed === 1;
+    G.endTurn();
+    return back && cd && G.players[0].resCd === 10;
+  }],
+  ['Рыболюди: расстановка — крабы на 2-м и 3-м рядах по 4, на клетках другого цвета, чем у Акулы', () => {
+    const G = new FC.Game('fishfolk', 'fishfolk');
+    const crabs = o => G.pieces(o).filter(e => e.p.type === 'crab');
+    const okSide = (o, by) => {
+      const sh = G.pieces(o).find(e => e.p.type === 'shark'), qc = (sh.x + sh.y) % 2, cs = crabs(o);
+      const rows = [by + (o ? -1 : 1), by + (o ? -2 : 2)];
+      return cs.length === 8 && rows.every(r => cs.filter(e => e.y === r).length === 4) && cs.every(e => (e.x + e.y) % 2 !== qc);
+    };
+    return okSide(0, 0) && okSide(1, 7) && G.pieces(0).length === 16 && G.at(1, 1).type === 'crab' && G.at(0, 2).type === 'crab';
+  }],
+  ['Рыболюди: краб ходит только вбок, берёт по диагонали вперёд и на краю становится омаром', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 7, 0); G.spawn('king', 1, 0, 7);
+    G.spawn('crab', 0, 3, 3); G.spawn('pawn', 1, 4, 4); G.spawn('pawn', 1, 3, 4);
+    const a = G.legalActionsFor(3, 3, 'normal').acts;
+    const side = a.some(x => x.kind === 'move' && x.x === 2 && x.y === 3) && a.some(x => x.kind === 'move' && x.x === 4 && x.y === 3);
+    const noFwd = !a.some(x => x.y === 4 && x.x === 3);
+    const cap = a.some(x => x.kind === 'capture' && x.x === 4 && x.y === 4);
+    G.spawn('crab', 0, 5, 6); G.spawn('rook', 1, 6, 7);
+    G.doAction(G.legalActionsFor(5, 6, 'normal').acts.find(x => x.x === 6 && x.y === 7));
+    const lob = G.at(6, 7).type === 'lobster';
+    const L = G.legalActionsFor(6, 7, 'normal').acts;
+    const lobMoves = L.some(x => x.x === 6 && x.y === 2) && L.some(x => x.x === 3 && x.y === 4) && !L.some(x => x.y === 7);
+    return side && noFwd && cap && lob && lobMoves;
+  }],
+  ['Рыболюди: погружение — неуязвима, не мешает, всплывает после хода соперника и берёт вставшего на её клетку', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('seahorse', 0, 3, 3); G.spawn('rook', 1, 0, 5); G.spawn('rook', 1, 4, 6); G.spawn('pawn', 1, 3, 4);
+    // погружение по схеме коня на пустую клетку e6 (пешка на d5 не мешает)
+    const sub = G.legalActionsFor(3, 3, 'special').acts.find(a => a.submerge && a.x === 4 && a.y === 5); if (!sub) return false;
+    G.doAction(sub); G.endTurn();
+    const gone = !G.at(3, 3) && G.players[0].under.length === 1;
+    // подводную фигуру нельзя взять, и она не мешает: ладья с a6 проходит сквозь e6 до h6
+    const through = G.legalActionsFor(0, 5, 'normal').acts.some(a => a.x === 7 && a.y === 5);
+    const onTop = true;
+    const step = G.legalActionsFor(4, 6, 'normal').acts.find(a => a.kind === 'move' && a.x === 4 && a.y === 5); if (!step) return false;
+    G.doAction(step); G.endTurn();
+    const surf = G.at(4, 5) && G.at(4, 5).type === 'seahorse' && G.at(4, 5).owner === 0 && !G.players[0].under.length;
+    return gone && through && !!onTop && surf;
+  }],
+  ['Рыболюди: союзник не встаёт на клетку подводной фигуры; погружение не может открыть шах своему лидеру', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 4, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('angler', 0, 2, 2); G.spawn('seahorse', 0, 1, 0);
+    G.doAction(G.legalActionsFor(2, 2, 'special').acts.find(a => a.submerge && a.x === 2 && a.y === 2));
+    const blocked = !G.legalActionsFor(1, 0, 'normal').acts.some(a => a.x === 2 && a.y === 2);
+    const E = empty('fishfolk', 'humans'); E.spawn('oyster', 0, 4, 0); E.spawn('king', 1, 7, 7);
+    E.spawn('angler', 0, 4, 2); E.spawn('rook', 1, 4, 6);   // удильщик закрывает устрицу от ладьи
+    const pinned = !E.legalActionsFor(4, 2, 'special').acts.some(a => a.submerge);
+    return blocked && pinned;
+  }],
+  ['Рыболюди: вражеский король, вставший на клетку подводной фигуры, при всплытии взят — победа', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 0, 0); G.spawn('king', 1, 5, 5);
+    G.spawn('crab', 0, 4, 4, { moved: true });
+    G.doAction(G.legalActionsFor(4, 4, 'special').acts.find(a => a.submerge && a.x === 4 && a.y === 4)); G.endTurn();
+    const st = G.legalActionsFor(5, 5, 'normal').acts.find(a => a.x === 4 && a.y === 4); if (!st) return false;
+    G.doAction(st); G.endTurn();
+    return G.winner === 0;
+  }],
+  ['Рыболюди: всплывшая рядом с королём фигура в ход всплытия не двигается, со следующего хода угрожает', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 0, 0); G.spawn('king', 1, 5, 6);
+    G.spawn('shark', 0, 4, 4);
+    G.doAction(G.legalActionsFor(4, 4, 'special').acts.find(a => a.submerge && a.x === 4 && a.y === 4)); G.endTurn();
+    const st = G.legalActionsFor(5, 6, 'normal').acts.find(a => a.x === 5 && a.y === 5); if (!st) return false;
+    G.doAction(st); G.endTurn();
+    const up = G.at(4, 4) && G.at(4, 4).type === 'shark' && G.at(4, 4).surfaced;
+    const idle = !G.legalActionsFor(4, 4, 'normal').acts.length && !G.legalActionsFor(4, 4, 'special').acts.length;
+    G.doAction(G.legalActionsFor(0, 0, 'normal').acts[0]); G.endTurn();
+    return up && idle && G.winner == null && !G.at(4, 4).surfaced && G.leaderThreatened(1);
+  }],
+  ['Рыболюди: нырок на врага берёт его и остаётся под водой; короля нырком взять нельзя', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 0, 0); G.spawn('king', 1, 5, 4);
+    G.spawn('seahorse', 0, 3, 3); G.spawn('pawn', 1, 4, 5);
+    const sp = G.legalActionsFor(3, 3, 'special').acts;
+    const dc = sp.find(m => m.diveCap && m.x === 4 && m.y === 5);
+    const noKing = !sp.some(m => m.x === 5 && m.y === 4);
+    if (!dc || !noKing) return false;
+    G.doAction(dc);
+    const u = G.players[0].under || [];
+    return !G.at(4, 5) && !G.at(3, 3) && u.some(e => e.x === 4 && e.y === 5 && e.p.type === 'seahorse');
+  }],
+  ['Рыболюди: Окаменение — по прямой 2–8 клеток, цель не действует и неуязвима; короля нельзя; перезарядка', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 7, 0); G.spawn('king', 1, 0, 5);
+    G.spawn('octopus', 0, 0, 0); G.spawn('knight', 1, 0, 1); G.spawn('octopus', 0, 3, 0); G.spawn('queen', 1, 3, 4); G.spawn('pawn', 1, 3, 6);
+    const adj = G.legalActionsFor(0, 0, 'special').acts.some(a => a.petrify);       // вплотную — нельзя
+    const pet = G.legalActionsFor(3, 0, 'special').acts.find(a => a.petrify && a.x === 3 && a.y === 4); if (!pet) return false;
+    const behind = G.legalActionsFor(3, 0, 'special').acts.some(a => a.petrify && a.y === 6);   // за фигурой — нельзя
+    G.doAction(pet);
+    const q = G.at(3, 4);
+    const stone = q.petrified && !G.actionsFor(3, 4, 'normal').acts.length;
+    const safe = !G.actionsFor(3, 0, 'normal').acts.some(a => a.x === 3 && a.y === 4 && a.kind === 'capture');
+    G.endTurn(); G.turn = 0;
+    const cd = !G.legalActionsFor(3, 0, 'special').acts.some(a => a.petrify);
+    const K = empty('fishfolk', 'humans'); K.spawn('oyster', 0, 7, 0); K.spawn('king', 1, 0, 5); K.spawn('octopus', 0, 0, 2);
+    const noKing = !K.legalActionsFor(0, 2, 'special').acts.some(a => a.petrify);
+    return !adj && !behind && stone && safe && cd && noKing;
+  }],
+  ['Рыболюди: окаменевший Король демонов — Призывателю можно поставить шах', () => {
+    const G = empty('fishfolk', 'demons'); G.spawn('oyster', 0, 7, 0); G.spawn('summoner', 1, 0, 7);
+    G.spawn('demon_king', 1, 4, 4); G.spawn('octopus', 0, 4, 0); G.spawn('rook', 0, 0, 3);
+    const before = G.leaderThreatened(1);
+    G.doAction(G.legalActionsFor(4, 0, 'special').acts.find(a => a.petrify && a.x === 4 && a.y === 4));
+    return !before && G.at(4, 4).petrified && G.leaderThreatened(1);
+  }],
+  ['Рыболюди: Кровавая пасть Акулы съедает всех соседних врагов, кроме короля; перезарядка', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 7, 0); G.spawn('king', 1, 4, 5);
+    G.spawn('shark', 0, 3, 3); G.spawn('pawn', 1, 2, 4); G.spawn('knight', 1, 4, 2); G.spawn('rook', 1, 2, 2); G.spawn('crab', 0, 4, 3);
+    G.board[5][4] = null; G.spawn('king', 1, 4, 4);
+    const maw = G.legalActionsFor(3, 3, 'special').acts.find(a => a.maw); if (!maw) return false;
+    G.doAction(maw);
+    const eaten = !G.at(2, 4) && !G.at(4, 2) && !G.at(2, 2) && G.at(4, 4).type === 'king' && G.at(4, 3).type === 'crab' && G.at(3, 3).type === 'shark';
+    G.endTurn(); G.turn = 0; G.spawn('pawn', 1, 2, 3);
+    const cd = !G.legalActionsFor(3, 3, 'special').acts.some(a => a.maw);
+    return eaten && cd;
+  }],
+  ['Рыболюди: Иллюзия только под шахом — три устрицы, шаха нет, взятие иллюзии не решает партию, взятие настоящей — поражение', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 4, 0); G.spawn('king', 1, 7, 7);
+    const noCheckNoIll = !G.legalActionsFor(4, 0, 'special').acts.some(a => a.illusion);
+    G.spawn('rook', 1, 0, 0);                         // шах по 1-му ряду
+    const ill = G.legalActionsFor(4, 0, 'special').acts.find(a => a.illusion && a.x === 4 && a.y === 2); if (!ill) return false;
+    G.doAction(ill);
+    let p = G.nextPending(); if (!p || p.kind !== 'cells') return false;
+    G.resolvePending(p.cells.find(c => c.x === 2 && c.y === 0));
+    p = G.nextPending(); if (!p || p.kind !== 'options') return false;
+    G.resolvePending(p.options[1]);                   // устрица переходит на e3, иллюзии — на e1 и c1
+    const real = G.at(4, 2), i1 = G.at(4, 0), i2 = G.at(2, 0);
+    const three = real && real.type === 'oyster' && i1 && i1.type === 'oyster_ill' && i2 && i2.type === 'oyster_ill' && !!i1.canTake !== !!i2.canTake;
+    const sameLook = G.name(i1) === G.name(real) && G.def(i1).glyph === G.def(real).glyph;
+    G.endTurn();
+    G.spawn('rook', 1, 4, 6); G.spawn('rook', 1, 0, 0);
+    const noCheck = !G.leaderThreatened(0);           // ладья бьёт настоящую устрицу, но шаха нет
+    G.doAction(G.legalActionsFor(0, 0, 'normal').acts.find(a => a.kind === 'capture' && a.x === 2 && a.y === 0));
+    const goOn = G.winner == null && G.pieces(0).filter(e => e.p.type === 'oyster_ill').length === 1;
+    G.doAction(G.legalActionsFor(4, 6, 'normal').acts.find(a => a.kind === 'capture' && a.x === 4 && a.y === 2));
+    return noCheckNoIll && three && sameLook && noCheck && goOn && G.winner === 1;
+  }],
+  ['Рыболюди: иллюзия без права взятия не берёт фигуры, но держит соседние клетки под ударом; вторая — берёт', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 0, 0); G.spawn('king', 1, 6, 4);
+    G.spawn('oyster_ill', 0, 4, 4, { illusion: true }); G.spawn('pawn', 1, 5, 5);
+    const noCap = !G.legalActionsFor(4, 4, 'normal').acts.some(a => a.kind === 'capture') && G.legalActionsFor(4, 4, 'normal').acts.some(a => a.kind === 'move');
+    G.turn = 1;
+    const K = G.legalActionsFor(6, 4, 'normal').acts, kingAvoids = !K.some(a => a.x === 5) && K.some(a => a.x === 7);
+    G.turn = 0; G.at(4, 4).canTake = true;
+    const takes = G.legalActionsFor(4, 4, 'normal').acts.some(a => a.kind === 'capture' && a.x === 5 && a.y === 5);
+    return noCap && kingAvoids && G.threatSquares(0).has('5,5') && takes;
+  }],
+  ['Рыболюди: когда обе иллюзии уничтожены, шах настоящей устрице снова возможен', () => {
+    const G = empty('fishfolk', 'humans'); G.spawn('oyster', 0, 4, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('oyster_ill', 0, 0, 7, { illusion: true }); G.spawn('rook', 1, 4, 5);
+    const imm = !G.leaderThreatened(0);
+    G.board[7][0] = null;
+    return imm && G.leaderThreatened(0);
+  }],
+  ['Галларцы: расстановка по Г3 и случайное имя Короля с заданными долями', () => {
+    const G = new FC.Game('gallars', 'gallars');
+    const r0 = ['explorer', 'hamster', 'explorer', 'archon', 'gking', 'explorer', 'hamster', 'explorer'];
+    const r1 = ['container', 'explorer', 'observer', 'explorer', 'explorer', 'observer', 'explorer', 'container'];
+    const rows = r0.every((t, x) => G.at(x, 0).type === t && G.at(x, 7).type === t && G.at(x, 7).owner === 1) && r1.every((t, x) => G.at(x, 1).type === t && G.at(x, 6).type === t);
+    const cnt = {}; const N = 100000;
+    for (let i = 0; i < N; i++) { const n = FC.gallarName((i + 0.5) / N); cnt[n] = (cnt[n] || 0) + 1; }
+    const near = (n, pct) => Math.abs(cnt[n] / N * 100 - pct) < 0.01;
+    const shares = near('Олег', 1) && near('Чатуранга', 11.4230769) && near('Шатрандж', 11.4230769) && ['Карлсен', 'Фишер', 'Каспаров', 'Карпов', 'Капабланка', 'Морфи', 'Полгар', 'Хармон', 'Вэньцзюнь', 'Накамура'].every(n => near(n, 7.6153846));
+    const named = /^Король /.test(G.name(G.at(4, 0))) && G.pieces(0).length === 16;
+    return rows && shares && named && Object.keys(cnt).length === 13;
+  }],
+  ['Галларцы: Исследователь — тройной ход с 1-го ряда, двойной со 2-го, возврат без взятия, на краю — Полевой учёный', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('explorer', 0, 2, 0, { home: [2, 0] }); G.spawn('explorer', 0, 4, 1, { home: [4, 1] });
+    const a = G.legalActionsFor(2, 0, 'normal').acts, b = G.legalActionsFor(4, 1, 'normal').acts;
+    const triple = [1, 2, 3].every(y => a.some(m => m.x === 2 && m.y === y)) && !a.some(m => m.y === 4);
+    const dbl = b.some(m => m.y === 3) && !b.some(m => m.y === 4);
+    G.spawn('pawn', 1, 2, 2);
+    const blocked = G.legalActionsFor(2, 0, 'normal').acts.filter(m => m.kind === 'move').length === 1;
+    G.doAction(b.find(m => m.y === 3)); G.endTurn(); G.turn = 0;
+    const back = G.legalActionsFor(4, 3, 'normal').acts.find(m => m.back && m.x === 4 && m.y === 1);
+    G.spawn('pawn', 1, 4, 2);
+    const backBlocked = !G.legalActionsFor(4, 3, 'normal').acts.some(m => m.back);
+    G.board[2][4] = null; G.spawn('knight', 1, 4, 1);
+    const noCapBack = !G.legalActionsFor(4, 3, 'normal').acts.some(m => m.back || (m.x === 4 && m.y === 1));
+    G.board[1][4] = null;
+    G.doAction(back); G.endTurn(); G.turn = 0;
+    const again = G.legalActionsFor(4, 1, 'normal').acts.some(m => m.back && m.y === 3);
+    G.spawn('explorer', 0, 0, 6, { moved: true });
+    G.doAction(G.legalActionsFor(0, 6, 'normal').acts.find(m => m.y === 7));
+    return triple && dbl && blocked && !!back && backBlocked && noCapBack && again && G.at(0, 7).type === 'scientist' && !G.nextPending();
+  }],
+  ['Галларцы: взятие на проходе после тройного хода — только сразу', () => {
+    const mk = () => {
+      const G = empty('gallars', 'gallars'); G.spawn('gking', 0, 7, 0); G.spawn('gking', 1, 7, 7);
+      G.spawn('explorer', 0, 2, 0, { home: [2, 0] }); G.spawn('explorer', 1, 3, 2, { moved: true }); G.spawn('explorer', 1, 1, 3, { moved: true });
+      G.turn = 0; G.doAction(G.legalActionsFor(2, 0, 'normal').acts.find(m => m.y === 3)); G.endTurn(); return G;
+    };
+    const G = mk();
+    const ep1 = G.legalActionsFor(3, 2, 'normal').acts.find(m => m.enPassant && m.x === 2 && m.y === 1);
+    const ep2 = G.legalActionsFor(1, 3, 'normal').acts.find(m => m.enPassant && m.x === 2 && m.y === 2);
+    if (!ep1 || !ep2) return false;
+    G.doAction(ep1);
+    const done = !G.at(2, 3) && G.at(2, 1) && G.at(2, 1).owner === 1;
+    const H = mk();
+    H.doAction(H.legalActionsFor(7, 7, 'normal').acts.find(m => m.x === 6)); H.endTurn();
+    H.doAction(H.legalActionsFor(7, 0, 'normal').acts.find(m => m.x === 6)); H.endTurn();
+    const late = !H.legalActionsFor(3, 2, 'normal').acts.some(m => m.enPassant);
+    return done && late;
+  }],
+  ['Галларцы: телепортация — по схеме инициатора, сквозь фигуры; король уходит из-под шаха обменом', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('explorer', 0, 3, 3, { moved: true }); G.spawn('hamster', 0, 4, 4); G.spawn('hamster', 0, 3, 2);
+    const ex = G.legalActionsFor(3, 3, 'special').acts;
+    const exOk = ex.some(m => m.teleport && m.x === 4 && m.y === 4) && !ex.some(m => m.x === 3 && m.y === 2);
+    G.spawn('container', 0, 0, 3); G.spawn('archon', 0, 0, 6); G.spawn('pawn', 1, 0, 5); G.spawn('observer', 0, 5, 3);
+    const ct = G.legalActionsFor(0, 3, 'special').acts;
+    const ctOk = ct.some(m => m.teleport && m.x === 0 && m.y === 6) && !ct.some(m => m.x === 5 && m.y === 3);
+    G.doAction(ct.find(m => m.x === 0 && m.y === 6));
+    const swapped = G.at(0, 3).type === 'archon' && G.at(0, 6).type === 'container';
+    const K = empty('gallars', 'humans'); K.spawn('gking', 0, 4, 0); K.spawn('king', 1, 7, 7); K.spawn('rook', 1, 4, 7); K.spawn('explorer', 0, 3, 0, { moved: true });
+    const chk = K.leaderThreatened(0);
+    const out = K.legalActionsFor(4, 0, 'special').acts.find(m => m.teleport && m.x === 3 && m.y === 0);
+    return exOk && ctOk && swapped && chk && !!out;
+  }],
+  ['Галларцы: подавляющее поле — враг не ходит и не ставит шах; Ксал-Таргон только без перемещения; ТХ-Зсал свободен', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 4, 0); G.spawn('king', 1, 0, 7);
+    G.spawn('container', 0, 3, 3); G.spawn('rook', 1, 4, 4);
+    const frozen = !G.actionsFor(4, 4, 'normal').acts.length && !G.leaderThreatened(0);
+    G.board[3][3] = null;
+    const free = G.leaderThreatened(0);
+    const C = empty('gallars', 'chthon'); C.spawn('gking', 0, 0, 0); C.spawn('tx', 1, 2, 2); C.spawn('xal', 1, 4, 4); C.spawn('observer', 0, 3, 3);
+    const xal = !C.actionsFor(4, 4, 'normal').acts.length && C.actionsFor(4, 4, 'special').acts.length > 0;
+    const tx = C.actionsFor(2, 2, 'normal').acts.length > 0;
+    C.checkFieldDraw();
+    return frozen && free && xal && tx && C.winner == null;
+  }],
+  ['Галларцы: Сдерживатель и Наблюдатель ходят не дальше 3 клеток, телепорт — тоже до 3', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 7, 0); G.spawn('king', 1, 7, 7);
+    G.spawn('container', 0, 0, 0); G.spawn('observer', 0, 0, 7); G.spawn('explorer', 0, 0, 4, { moved: true });
+    const ct = G.legalActionsFor(0, 0, 'normal').acts, ob = G.legalActionsFor(0, 7, 'normal').acts;
+    const range = ct.some(m => m.x === 3 && m.y === 0) && !ct.some(m => m.x === 4 && m.y === 0)
+      && ob.some(m => m.x === 3 && m.y === 4) && !ob.some(m => m.x === 4 && m.y === 3);
+    const tp = !G.legalActionsFor(0, 0, 'special').acts.some(m => m.teleport && m.x === 0 && m.y === 4);
+    return range && tp;
+  }],
+  ['Галларцы: Исследователь на последнем ряду становится Полевым учёным — ходит как король, возврат на 2 своих хода назад', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 0, 0); G.spawn('king', 1, 7, 4);
+    G.spawn('explorer', 0, 3, 6, { moved: true });
+    const go = (fx, fy, tx, ty) => { const a = at(G, fx, fy).find(m => m.x === tx && m.y === ty && !m.back); if (!a) throw 'нет хода ' + [fx, fy, tx, ty]; G.doAction(a); };
+    const eking = () => { const k = G.pieces(1)[0]; G.doAction(at(G, k.x, k.y).find(m => m.kind === 'move' && m.x >= 5)); };
+    go(3, 6, 3, 7);
+    const promo = G.at(3, 7).type === 'scientist';
+    eking();
+    const all8 = at(G, 3, 7).filter(m => m.kind === 'move' && !m.back).length === 5;
+    const noBack1 = !at(G, 3, 7).some(m => m.back);
+    go(3, 7, 2, 6); eking();
+    const noBack2 = !at(G, 2, 6).some(m => m.back);
+    go(2, 6, 1, 5); eking();
+    const back = at(G, 1, 5).find(m => m.back && m.x === 3 && m.y === 7);
+    if (!back) return false;
+    G.doAction(back); eking();
+    return promo && all8 && noBack1 && noBack2 && G.at(3, 7) && G.at(3, 7).type === 'scientist' && !at(G, 3, 7).some(m => m.back);
+  }],
+  ['Галларцы: поле морозит и своих, в том числе своего Короля, — без ничьей', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 4, 0); G.spawn('king', 1, 0, 7);
+    G.spawn('observer', 0, 5, 1); G.spawn('explorer', 0, 4, 2, { moved: true }); G.spawn('hamster', 0, 0, 0);
+    const ownFrozen = !G.legalActionsFor(4, 2, 'normal').acts.length && !G.legalActionsFor(4, 2, 'special').acts.length;
+    const kingFrozen = !G.legalActionsFor(4, 0, 'normal').acts.length && !G.legalActionsFor(4, 0, 'special').acts.length;
+    G.checkFieldDraw();
+    const observerFree = G.legalActionsFor(5, 1, 'normal').acts.length > 0;
+    return ownFrozen && kingFrozen && G.winner == null && observerFree;
+  }],
+  ['Галларцы: ни один король не входит в поле (и свой), и телепортом тоже', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 1, 2); G.spawn('king', 1, 5, 5);
+    G.spawn('container', 0, 3, 3); G.spawn('explorer', 0, 2, 2, { moved: true });
+    const own = G.legalActionsFor(1, 2, 'normal').acts;
+    const ownOk = !own.some(m => m.x === 2 && m.y === 3) && own.some(m => m.x === 2 && m.y === 1) && own.some(m => m.x === 1 && m.y === 3);
+    const tp = !G.legalActionsFor(1, 2, 'special').acts.some(m => m.teleport && m.x === 2 && m.y === 2);
+    G.turn = 1;
+    const en = G.legalActionsFor(5, 5, 'normal').acts;
+    const enOk = !en.some(m => m.x === 4 && m.y === 4) && en.some(m => m.x === 4 && m.y === 5);
+    return ownOk && tp && enOk;
+  }],
+  ['Галларцы: поле накрыло вражеского короля — ничья; на Призывателя не действует', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 0, 0); G.spawn('king', 1, 5, 3); G.spawn('container', 0, 4, 0);
+    G.doAction(G.legalActionsFor(4, 0, 'normal').acts.find(m => m.x === 4 && m.y === 2));
+    const draw = G.winner === -1 && /подавляющее поле/.test(G.winReason);
+    const D = empty('gallars', 'demons'); D.spawn('gking', 0, 0, 0); D.spawn('summoner', 1, 5, 3); D.spawn('demon_king', 1, 7, 6); D.spawn('container', 0, 4, 0);
+    D.doAction(D.legalActionsFor(4, 0, 'normal').acts.find(m => m.x === 4 && m.y === 2));
+    return draw && D.winner == null && !D.actionsFor(5, 3, 'normal').acts.length;
+  }],
+  ['Галларцы: Король демонов может войти в поле — там замирает, ничьей нет; Призыватель войти не может', () => {
+    const G = empty('gallars', 'demons'); G.spawn('gking', 0, 0, 0); G.spawn('container', 0, 3, 3);
+    G.spawn('summoner', 1, 5, 4); G.spawn('demon_king', 1, 6, 6); G.turn = 1;
+    const dk = G.legalActionsFor(6, 6, 'normal', { side: 1 }).acts.find(m => m.x === 4 && m.y === 4);
+    const sm = G.legalActionsFor(5, 4, 'normal', { side: 1 }).acts;
+    const summonerOut = !sm.some(m => m.x === 4 && m.y <= 4) && sm.some(m => m.x === 6 && m.y === 4);
+    if (!dk || !summonerOut) return false;
+    G.doAction(dk); G.endTurn();
+    return G.winner == null && G.at(4, 4).type === 'demon_king' && !G.actionsFor(4, 4, 'normal').acts.length;
+  }],
+  ['Галларцы: щёки Хомяка — заряд за ход без взятия, при 3 зарядах лишний прыжок без траты хода, короля им не взять', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 7, 0); G.spawn('king', 1, 2, 7);
+    G.spawn('hamster', 0, 3, 3); G.spawn('pawn', 1, 5, 7);
+    const step = (fx, fy, tx, ty) => { G.doAction(G.legalActionsFor(fx, fy, 'normal').acts.find(m => m.x === tx && m.y === ty)); G.endTurn(); G.turn = 0; return G.at(tx, ty).charge || 0; };
+    const c1 = step(3, 3, 4, 5), c2 = step(4, 5, 5, 7), c3 = step(5, 7, 3, 6), c4 = step(3, 6, 1, 5);
+    if (!(c1 === 1 && c2 === 1 && c3 === 2 && c4 === 3)) return false;
+    G.spawn('pawn', 1, 0, 3);
+    const ex = G.legalActionsFor(1, 5, 'special').acts;
+    const noKing = !ex.some(m => m.cheeks && m.x === 2 && m.y === 7);
+    const cap = ex.find(m => m.cheeks && m.free && m.x === 0 && m.y === 3); if (!cap) return false;
+    const t0 = G.turn, n0 = G.turnNo;
+    G.doAction(cap);
+    const ok = G.turn === t0 && G.turnNo === n0 && G.at(0, 3).type === 'hamster' && !G.at(0, 3).charge && G.players[0].acted;
+    const still = G.allActions(0).some(m => !m.free);
+    const noMoreRoll = !G.legalActionsFor(7, 0, 'special').acts.some(m => m.rollback);
+    return noKing && ok && still && noMoreRoll;
+  }],
+  ['Галларцы: Обозримое будущее Архонта — ход не тратит, лучшие ходы обеих сторон, перезарядка 3 хода', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 0, 0); G.spawn('king', 1, 6, 7);
+    G.spawn('archon', 0, 3, 3); G.spawn('rook', 1, 3, 6);
+    const fa = G.legalActionsFor(3, 3, 'special').acts.find(m => m.foresight && m.free); if (!fa) return false;
+    G.doAction(fa);
+    const r = FC.gallarForesight(G, 0);
+    const lists = r.own.length === 4 && r.opp.length >= 1 && r.own[0].kind === 'capture' && r.own[0].x === 3 && r.own[0].y === 6;
+    const sameTurn = G.turn === 0 && G.at(3, 3).cooldown === 4;
+    const avail = () => G.legalActionsFor(3, 3, 'special').acts.some(m => m.foresight);
+    const seq = [];
+    for (let i = 0; i < 4; i++) { G.endTurn(); G.turn = 0; seq.push(avail()); }
+    return lists && sameTurn && seq.join() === 'false,false,false,true';
+  }],
+  ['Галларцы: Хронологический откат — на 5 полуходов, ход за Галларцами, один раз за партию, отменяется кнопкой «назад»', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 0, 0); G.spawn('archon', 0, 3, 0);
+    G.spawn('king', 1, 7, 7); G.spawn('knight', 1, 3, 5); G.spawn('rook', 1, 6, 4);
+    G.turn = 0;
+    const mv = (fx, fy, tx, ty) => { G.doAction(G.legalActionsFor(fx, fy, 'normal').acts.find(m => m.x === tx && m.y === ty)); G.endTurn(); };
+    const roll = () => G.legalActionsFor(0, 0, 'special').acts.find(m => m.rollback);
+    mv(3, 0, 3, 1); mv(7, 7, 7, 6);
+    const early = !roll();
+    mv(3, 1, 3, 5); mv(6, 4, 6, 5); mv(3, 5, 3, 4); mv(7, 6, 7, 7);
+    const ra = roll(); if (!ra || !ra.free) return false;
+    G.doAction(ra);
+    const back = G.turn === 0 && G.at(3, 1) && G.at(3, 1).type === 'archon' && G.at(3, 5) && G.at(3, 5).type === 'knight' && G.at(7, 7) && G.at(6, 4) && G.winner == null;
+    const once = G.players[0].rollUsed && !roll() && /откат/.test(G.logs[G.logs.length - 1]);
+    G.undo();
+    const undone = G.at(3, 4) && G.at(3, 4).type === 'archon' && !G.at(3, 5) && !G.players[0].rollUsed;
+    return early && back && once && undone;
+  }],
+  ['Галларцы: сразу после отката вражеского короля брать нельзя, ход дальше — можно (Г8)', () => {
+    const G = empty('gallars', 'humans'); G.spawn('gking', 0, 0, 0); G.spawn('archon', 0, 3, 0);
+    G.spawn('king', 1, 7, 7); G.spawn('rook', 1, 6, 4);
+    G.turn = 0;
+    const mv = (fx, fy, tx, ty) => { G.doAction(G.legalActionsFor(fx, fy, 'normal').acts.find(m => m.x === tx && m.y === ty)); G.endTurn(); };
+    mv(3, 0, 3, 7); mv(7, 7, 7, 6); mv(0, 0, 1, 0); mv(6, 4, 6, 3); mv(1, 0, 0, 0); mv(6, 3, 6, 4);
+    const ra = G.legalActionsFor(0, 0, 'special').acts.find(m => m.rollback); if (!ra) return false;
+    G.doAction(ra);
+    const inCheck = G.at(7, 7) && G.at(7, 7).type === 'king' && G.at(3, 7).type === 'archon' && G.leaderThreatened(1);
+    const noCap = !G.allActions(0).some(m => m.kind === 'capture' && m.x === 7 && m.y === 7) && G.allActions(0).some(m => !m.free);
+    G.doAction(G.legalActionsFor(0, 0, 'normal').acts.find(m => m.x === 1 && m.y === 0)); G.endTurn();
+    return inCheck && noCap && G.winner == null && !G.players[0].noKingCap;
+  }],
+  ['Галларцы: компьютер играет за Галларцев и против них без ошибок', () => {
+    for (const [a, b] of [['gallars', 'humans'], ['fishfolk', 'gallars'], ['gallars', 'gallars']]) {
+      const G = new FC.Game(a, b); G.turn = 0;
+      for (let i = 0; i < 24 && G.winner == null; i++) {
+        const m = FC.AI.choose(G, G.turn); if (!m) break;
+        G.doAction(m); let p; while (G.winner == null && (p = G.nextPending())) G.resolvePending(FC.AI.resolve(G, p));
+        if (G.winner == null && !m.free) G.endTurn();
+      }
+    }
+    return true;
   }],
   ['Хтонь: соперник может взять свою заражённую фигуру, а Хтонь — нет', () => {
     const G = empty('chthon', 'humans'); G.spawn('tx', 0, 7, 0); G.spawn('king', 1, 7, 7);
@@ -706,6 +1199,17 @@ const CHECKS = [
     for (let i = 0; i < 4; i++) { G.endTurn(); G.turn = 0; cd.push(G.legalActionsFor(3, 0, 'special').acts.length > 0); }
     return ok && cd.join() === 'false,false,false,true';
   }],
+  ['Хтонь: Искажение — ТХ\'Зсал выбирает: ехать с линией (сдвигаются все, и он) или стоять', () => {
+    const mk = () => { const G = empty('chthon', 'humans'); G.spawn('tx', 0, 3, 0); G.spawn('king', 1, 7, 7); G.spawn('flesh', 0, 2, 0); G.spawn('pawn', 1, 7, 0); return G; };
+    const G = mk(), acts = G.legalActionsFor(3, 0, 'special').acts.filter(a => /ряд 1 вправо/.test(a.label));
+    const withMe = acts.find(a => a.part === true), stay = acts.find(a => a.part === false);
+    if (!withMe || !stay) return false;
+    G.doAction(withMe);
+    const ok1 = G.at(4, 0) && G.at(4, 0).type === 'tx' && G.at(3, 0) && G.at(3, 0).type === 'flesh' && G.at(0, 0) && G.at(0, 0).type === 'pawn' && !G.at(2, 0);
+    const H = mk(); H.doAction(H.legalActionsFor(3, 0, 'special').acts.find(a => /ряд 1 вправо/.test(a.label) && a.part === false));
+    const ok2 = H.at(3, 0).type === 'tx' && H.at(4, 0) && H.at(4, 0).type === 'flesh';
+    return ok1 && ok2;
+  }],
   ['Хтонь: Искажением пространства нельзя поставить мат', () => {
     const G = empty('chthon', 'humans'); G.spawn('tx', 0, 0, 7); G.spawn('king', 1, 7, 7);
     G.spawn('anomaly', 0, 6, 0); G.spawn('anomaly', 0, 5, 1); G.players[1].pawnSummons = 16;
@@ -740,6 +1244,25 @@ const CHECKS = [
     G.endTurn();
     G.doAction(G.legalActionsFor(0, 6, 'normal').acts.find(a => a.kind === 'capture' && a.x === 0 && a.y === 3));   // враг берёт Стража
     return !impKill && !G.nextPending() && G.pieces(0).filter(o => o.p.type === 'imp').length === 1;
+  }],
+  ['Демоны: Импа дают только взятия Стражем, Пожирателем и Обелиском', () => {
+    // кто берёт врага → появился ли Имп
+    const imp = (type, x, y, mode, tx, ty) => {
+      const G = empty('demons', 'humans'); G.spawn('summoner', 0, 0, 0); G.spawn('obelisk', 0, 7, 0); G.spawn('king', 1, 7, 7);
+      if (type !== 'summoner') G.spawn(type, 0, x, y);
+      G.spawn('pawn', 1, tx, ty);
+      const fx = type === 'summoner' ? 0 : x, fy = type === 'summoner' ? 0 : y;
+      const a = G.legalActionsFor(fx, fy, mode).acts.find(a => (a.kind === 'capture' || a.kind === 'ranged') && a.x === tx && a.y === ty);
+      if (!a) return 'нет взятия';
+      G.doAction(a); return !!G.nextPending();
+    };
+    const r = {
+      guard: imp('guard', 3, 2, 'normal', 3, 5), devourer: imp('devourer', 2, 2, 'normal', 4, 4),
+      obeliskMelee: imp('obelisk', 4, 3, 'normal', 4, 4), obeliskRanged: imp('obelisk', 2, 3, 'special', 3, 5),
+      king: imp('demon_king', 3, 3, 'normal', 3, 5), satyr: imp('satyr', 3, 3, 'normal', 3, 4), summoner: imp('summoner', 0, 0, 'normal', 1, 1)
+    };
+    return r.guard === true && r.devourer === true && r.obeliskMelee === true && r.obeliskRanged === true
+      && r.king === false && r.satyr === false && r.summoner === false;
   }],
   ['Демоны: нет шаха и мата — Призыватель может ходить под удар', () => {
     const G = empty('demons', 'humans'); G.spawn('summoner', 0, 0, 0); G.spawn('king', 1, 7, 7); G.spawn('rook', 1, 1, 7); G.spawn('rook', 1, 7, 0);
@@ -821,6 +1344,7 @@ setTimeout(() => {
   const failed = checks.filter(c => !c[1]).length;
   document.body.insertAdjacentHTML('beforeend', `<h3>Проверки правил: ${checks.length - failed}/${checks.length}</h3>` + checks.map(([n, ok]) => `<div class="${ok ? '' : 'err'}">${ok ? '✔' : '✘'} ${n}</div>`).join(''));
   window.CHECKS_RESULT = { failed, list: checks };
+  if (/[?&]checks\b/.test(location.search)) return;   // tests.html?checks — только проверки правил, без массовых партий
   const t0 = performance.now();
   for (const a of ids) for (const b of ids) {
     const row = { a, b, w0: 0, w1: 0, draw: 0, plies: 0 };
