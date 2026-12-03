@@ -49,7 +49,7 @@
       <label><input type="radio" name="tutorLevel" data-set="tutorLevel" value="5"> Сложный <small>на 5 ходов</small></label></div>
     <div class="tutorRow"><button id="unlockBtn" class="big">🔓 Открытие фракций<small>победите фракцию — и сможете играть за неё</small></button>
       <button id="openAllBtn">🔓 Открыть все фракции</button></div>
-    <p><button class="cardsBtn">📖 Справочник фигур</button> <a class="viewlink" href="index3d.html">Упрощённый 3D-вид →</a> <a class="viewlink" href="index.html">2D-вид →</a></p>
+    <p><button class="cardsBtn">📖 Справочник фигур</button> <a class="viewlink" href="index3d.html">Упрощённый 3D-вид →</a> <label class="boardpick">Доска: <select data-set="board2d"><option value="">3D</option><option value="1">2D</option></select></label></p>
     <p class="hint">Цель — поставить мат вражескому лидеру. 1-е нажатие на фигуру — обычные ходы, 2-е — особые способности.</p>
   </div>
 
@@ -63,7 +63,7 @@
   </div>
 
   <div id="game" class="hidden">
-    <div id="stage"><div id="glhost"></div><div id="glstatus">Загрузка 3D-моделей…</div></div>
+    <div id="stage"><div id="glhost"></div><div id="board2d"><div id="board"></div></div><div id="glstatus">Загрузка 3D-моделей…</div></div>
 
     <!-- слева вверху: 2D-карта, кнопки рядом с ней, история ходов -->
     <div id="hudTL">
@@ -109,6 +109,9 @@
             <h4>Язык</h4>
             <label class="sopt col">Язык интерфейса<select id="langSel" data-noi18n><option value="ru">Русский</option><option value="en">English</option></select></label>
             <p class="shint">Реплики персонажей и объяснения бота-учителя пока остаются на русском.</p>
+            <h4>Доска</h4>
+            <label class="sopt"><input type="radio" name="boardView" data-set="board2d" value=""> 3D — объёмное поле с моделями</label>
+            <label class="sopt"><input type="radio" name="boardView" data-set="board2d" value="1"> 2D — плоская доска (легче для слабых устройств)</label>
             <h4>2D-карта</h4>
             <label class="sopt"><input type="checkbox" data-set="mm"> Показывать 2D-карту</label>
             <label class="sopt col">Прозрачность: <b data-out="mmOp"></b><input type="range" min="20" max="100" step="5" data-set="mmOp"></label>
@@ -207,6 +210,7 @@
         <button data-preset="iso" class="vbtn on" title="Изометрия (1)" aria-label="Изометрия"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
         <button data-preset="angled" class="vbtn" title="Под углом (2)" aria-label="Под углом"><svg viewBox="0 0 24 24"><path d="M7 6h10l4 13H3z"/><path d="M12 6v13M5 12.5h14"/></svg></button>
         <button data-preset="top" class="vbtn" title="Сверху (3)" aria-label="Сверху"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M12 4v16M4 12h16"/></svg></button>
+        <button id="v2dBtn" class="vbtn" title="Плоская доска 2D (4)" aria-label="Плоская доска 2D"><b class="v2dtxt">2D</b></button>
       </div>
       <div id="banner"></div>
       <div id="toast" class="hidden"></div>
@@ -271,7 +275,7 @@
   <script src="js/scenes.js"></script>
   <script src="js/net.js"></script>
   <script src="js/sfx.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/icons2d.js"></script><script src="js/ui.js"></script>
   <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>
   <script type="module" src="js/gl/board3d.js"></script>
   <script src="js/mobile.js"></script>

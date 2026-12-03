@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Значки фигур 2D-доски</title>
+<link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../css/hud.css">
+<style>
+body { background: #15120e; color: #e7e5e4; font: 14px "Segoe UI", sans-serif; margin: 16px; }
+h2 { font-weight: 600; margin: 12px 0 6px; font-size: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.it { width: 150px; text-align: center; font-size: 11px; color: #d6d3d1; }
+.pair { display: flex; gap: 2px; justify-content: center; }
+.cellbox { --cs: 70px; position: relative; flex: 0 0 70px; width: 70px; height: 70px; background: #e4d3ad; }
+.cellbox.d { background: #94704a; }
+</style></head><body>
+<div id="out"></div>
+<script src="../js/i18n.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/factions/humans.js"></script><script src="../js/factions/orcs.js"></script><script src="../js/factions/demons.js"></script>
+<script src="../js/factions/undead.js"></script><script src="../js/factions/dwarves.js"></script><script src="../js/factions/elves.js"></script>
+<script src="../js/factions/chthon.js"></script><script src="../js/factions/angels.js"></script><script src="../js/factions/fishfolk.js"></script>
+<script src="../js/factions/gallars.js"></script>
+<script src="../js/icons2d.js"></script>
+<script>
+// все жетоны по фракциям, как на 2D-доске игры (та же разметка, что pieceHTML в js/ui.js): белые на светлой клетке, чёрные на тёмной
+const tok = (type, owner) => {
+  const d = FC.PIECES[type], F = FC.FACTIONS[d.faction];
+  const svg = !d.mech || type === 'royal_mech' ? FC.ICON2D(type, { cell: 'e4' }) : null;
+  const inner = svg ? `<svg class="ticon" viewBox="0 0 100 100">${svg}</svg><span class="pcls">${FC.GLYPH[d.cls]}︎</span>`
+    : `<span class="tglyph">${d.mech ? FC.GLYPH[d.cls] : d.glyph || FC.GLYPH[d.cls]}︎</span>`;
+  return `<div class="cellbox${owner ? ' d' : ''}"><div class="piece tok o${owner}${d.royal || d.royalLook ? ' royal' : ''}" style="--fc:${F.color}">${inner}</div></div>`;
+};
+let html = '';
+for (const f of Object.keys(FC.FACTIONS)) {
+  html += `<h2 style="color:${FC.FACTIONS[f].color}">${FC.FACTIONS[f].name}</h2><div class="row">`;
+  for (const t of Object.keys(FC.PIECES).filter(t => FC.PIECES[t].faction === f && t !== 'oyster_ill'))
+    html += `<div class="it"><div class="pair">${tok(t, 0)}${tok(t, 1)}</div>${FC.PIECES[t].name}</div>`;
+  html += '</div>';
+}
+document.getElementById('out').innerHTML = html;
+document.title = 'ready';
+</script>
+</body></html>

@@ -125,6 +125,7 @@ function init() {
   new ResizeObserver(resize).observe(host); resize();
   setView(true);
   renderer.setAnimationLoop(tick);
+  if (document.body.classList.contains('v2d')) setActive(false);   // игрок выбрал 2D-доску — 3D не рисуем
   loadAssets();
 }
 
@@ -1677,7 +1678,14 @@ function screenAngle(dx, dy) {
   const aspect = renderer ? renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight) : 1;
   return Math.atan2(b.y - a.y, (b.x - a.x) * aspect);
 }
-FC.GL = { render, coinToss, screenAngle,
+/* ---------- 2D-доска: пока она на экране, 3D-сцена на паузе ---------- */
+let glActive = true;
+function setActive(on) {                                 // 2D-режим: 3D-сцена не рисуется (экономит батарею и видеокарту)
+  if (on === glActive || !renderer) return;
+  glActive = on; renderer.setAnimationLoop(on ? tick : null);
+  if (on) { clock.getDelta(); resize(); }
+}
+FC.GL = { render, coinToss, screenAngle, setActive,
   shotDelay: type => BOW_SHOOTERS.has(type) ? 0.7 : 0,   // звук лука ждёт, пока в 3D натянется тетива (щелчок тетивы — в момент выстрела)
   fxCount: () => fxGroup.children.length, hlCount: () => hlGroup.children.length,
   hlSnap: () => { const r = []; hlGroup.traverse(o => { if (o.material) r.push([o.material.opacity.toFixed(2), !!o.material.userData.slow, o.position.y.toFixed(3), o.parent && o.parent.position.x.toFixed(2)]); }); return r.slice(0, 6); },

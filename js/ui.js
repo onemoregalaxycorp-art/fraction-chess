@@ -57,8 +57,9 @@
       if (e.ctrlKey && (k === 'y' || k === 'н' || (e.shiftKey && (k === 'z' || k === 'я')))) { e.preventDefault(); redo(); }
       else if (e.ctrlKey && (k === 'z' || k === 'я')) { e.preventDefault(); undo(); }
     });
+    bindView();
     const b = $('board');
-    if (b) {   // на WebGL-странице доски из клеток нет — ввод идёт из js/gl/board3d.js
+    if (b) {   // доска из клеток (2D); в 3D-режиме WebGL-страницы ввод идёт из js/gl/board3d.js
       b.addEventListener('click', e => { const c = e.target.closest('.cell'); if (c) onCell(+c.dataset.x, +c.dataset.y); });
       b.addEventListener('mousemove', onHover);
       b.addEventListener('mouseleave', () => $('tip').classList.add('hidden'));
@@ -78,7 +79,8 @@
   }
   /* ---------- настройки (хранятся в localStorage как fc.set; читает и js/gl/board3d.js) ---------- */
   const SET_DEF = { mm: true, mmOp: 85, mmSize: 'm', hist: true, histOp: 85, tips: true, view: 'iso', train: false, trThreat: true, trDef: false,
-    animSpeed: '1', aiDepth: '5', aiPause: '700', lineConfirm: true, aiV: 2, talk: true, tutorLevel: '1', allOpen: false, sfx: true, sfxVol: 70, music: true, musicVol: 40 };
+    animSpeed: '1', aiDepth: '5', aiPause: '700', lineConfirm: true, aiV: 2, talk: true, tutorLevel: '1', allOpen: false, sfx: true, sfxVol: 70, music: true, musicVol: 40,
+    board2d: '' };                                        // '' — 3D-поле, '1' — плоская 2D-доска (на WebGL-странице)
   const SET = FC.SET = Object.assign({}, SET_DEF, (() => { try { return JSON.parse(store.get('fc.set') || '{}'); } catch (e) { return {}; } })());
   function saveSet() { store.set('fc.set', JSON.stringify(SET)); }
 
@@ -157,6 +159,30 @@
     }
     for (const o of document.querySelectorAll('[data-out]')) o.textContent = SET[o.dataset.out] + '%';
     if (FC.Music) FC.Music.apply();
+    applyView();
+  }
+  /* ---------- вид доски на WebGL-странице: 3D-поле или плоская 2D-доска (вся остальная игра — общая) ---------- */
+  let tossing = false;                                    // монетку всегда бросают над 3D-полем
+  const is2D = () => FC.VIEW === 'gl' && !!SET.board2d && !tossing;
+  function applyView() {
+    if (FC.VIEW !== 'gl') return;
+    const on = is2D();
+    document.body.classList.toggle('v2d', on);
+    document.body.classList.toggle('pref2d', !!SET.board2d);
+    if ($('v2dBtn')) $('v2dBtn').classList.toggle('on', !!SET.board2d);
+    if (FC.GL && FC.GL.setActive) FC.GL.setActive(!on);
+  }
+  function setBoard2d(on) {
+    if (!!SET.board2d === !!on) return;
+    SET.board2d = on ? '1' : ''; saveSet(); applySet();
+    if (G) render();
+  }
+  function bindView() {
+    if (!$('v2dBtn')) return;
+    $('v2dBtn').onclick = () => setBoard2d(!SET.board2d);
+    // кнопки видов камеры возвращают 3D-поле (сам вид переключает js/gl/board3d.js)
+    for (const b of document.querySelectorAll('#views [data-preset]')) b.addEventListener('click', () => setBoard2d(false), true);
+    document.addEventListener('keydown', e => { if (!e.ctrlKey && !e.altKey && e.key === '4' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) setBoard2d(!SET.board2d); });
   }
   function bindSet() {
     for (const el of document.querySelectorAll('[data-set]')) {
@@ -377,9 +403,11 @@
       closeMenu(); $('setup').classList.add('hidden'); $('game').classList.remove('hidden');
       G.turn = first; busy = true;
       const game = G;
+      tossing = true; applyView();                        // в 2D-режиме на время броска показывается 3D-поле с монеткой
       render();
       if ($('banner')) $('banner').innerHTML = '🪙 Жеребьёвка: монетка в воздухе…';
       FC.GL.coinToss(first, () => {
+        tossing = false; applyView();
         if (game !== G) return;                           // за это время начали новую партию
         busy = false;
         G.log(`Бросок монеты: первыми ходят ${FC.COLOR_NAME[first]}`);
@@ -1131,6 +1159,18 @@
     if (IS3D && !flat)
       return `<div class="unit o${p.owner}${extraCls || ''}${def.royal || def.royalLook ? ' royal' : ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}"><div class="ushadow"></div><div class="ubase"></div>` +
         `<div class="ustand"><div class="ucard">${glyph}<span class="abbr" data-noi18n>${FC.ab ? FC.ab(def) : def.abbr}</span></div>${st ? `<span class="st">${st}</span>` : ''}</div></div>`;
+    // 2D-доска WebGL-страницы: круглый жетон, как значок над фигурой в 3D — диск цвета фракции, внутри силуэт фигуры;
+    // белые — тёмный силуэт и светлый ободок, чёрные — белый силуэт и тёмный ободок
+    // значок — силуэт фигуры (js/icons2d.js) и маленький шахматный значок хода в углу; у механизмов и классических
+    // фигур — обычная шахматная фигура
+    if (FC.VIEW === 'gl' && !flat) {
+      let ctx2 = null;
+      if (p.type === 'archon' && G) { const f = G.find(p.id); if (f) ctx2 = { cell: 'abcdefgh'[f.x] + (f.y + 1) }; }
+      const svg = (!def.mech || p.type === 'royal_mech') && FC.ICON2D ? FC.ICON2D(p.type, ctx2) : null;   // механизмы — шахматные фигуры, кроме Королевского (корона)
+      const inner = svg ? `<svg class="ticon" viewBox="0 0 100 100">${svg}</svg><span class="pcls">${FC.GLYPH[def.cls]}︎</span>`
+        : `<span class="tglyph">${def.mech ? FC.GLYPH[def.cls] : def.glyph || FC.GLYPH[def.cls]}︎</span>`;
+      return `<div class="piece tok o${p.owner}${extraCls || ''}${def.royal || def.royalLook ? ' royal' : ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}">${inner}${st ? `<span class="st">${st}</span>` : ''}</div>`;
+    }
     return `<div class="piece o${p.owner}${extraCls || ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}">${glyph}<span class="abbr" data-noi18n>${FC.ab ? FC.ab(def) : def.abbr}</span>${st ? `<span class="st">${st}</span>` : ''}</div>`;
   }
   // последний ход: откуда и куда (подсвечивается на доске до следующего хода; после отмены — предыдущий)
@@ -1153,7 +1193,7 @@
   }
   function setAnim(a) {
     markLast(a);
-    if (FC.Sfx) FC.Sfx.action(a, FC.VIEW === 'gl' && a.kind === 'convert' ? 0.3 : FC.VIEW === 'gl' && a.kind === 'ranged' && FC.GL && FC.GL.shotDelay ? FC.GL.shotDelay((G.at(a.from[0], a.from[1]) || {}).type) : 0, G.players[G.turn].faction, (G.at(a.from[0], a.from[1]) || {}).type);   // у взятия своё вступление — трещины, пока фигура подходит   // в 3D удар звучит, когда фигура доходит до жертвы
+    if (FC.Sfx) FC.Sfx.action(a, FC.VIEW === 'gl' && !is2D() && a.kind === 'convert' ? 0.3 : FC.VIEW === 'gl' && !is2D() && a.kind === 'ranged' && FC.GL && FC.GL.shotDelay ? FC.GL.shotDelay((G.at(a.from[0], a.from[1]) || {}).type) : 0, G.players[G.turn].faction, (G.at(a.from[0], a.from[1]) || {}).type);   // у взятия своё вступление — трещины, пока фигура подходит   // в 3D удар звучит, когда фигура доходит до жертвы
     anim = { pid: a.pid, from: a.from, hit: (a.kind === 'capture' || a.kind === 'ranged' || a.kind === 'convert') ? (a.hits || [[a.x, a.y]]) : [], kind: a.kind };
   }
   // что подсвечивать на клетке: вид действия, похищенный ход, «особое» (тусклое), число действий
@@ -1223,7 +1263,8 @@
     if (G.curses.length) on.add('cursed');
     if (Object.keys(LM).length) on.add('last');
     renderLegend(on);
-    if (FC.VIEW === 'gl') {
+    if (FC.VIEW === 'gl' && !is2D()) {
+      prev2d = null;
       const cells = [];
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
         const p = G.board[y][x], key = x + ',' + y, def = p ? G.def(p) : null;
@@ -1241,6 +1282,10 @@
     }
     const UM2 = underMap();
     const FM = foreMarks();
+    // эффекты 2D-доски (только на WebGL-странице): снаряд, вспышки и гибнущие фигуры рисуются в отдельном слое
+    // поверх доски — его не стирает следующая перерисовка клеток
+    const fx = FC.VIEW === 'gl' ? (shot ? shotKind2d(shot) : mover ? { k: 'melee', t: 0.22 } : null) : null;
+    if (fx && hits.size) fx2d(b, fx, shot, hits, prev2d);
     for (let y = 7; y >= 0; y--) for (let x = 0; x < 8; x++) {
       const d = document.createElement('div');
       d.className = 'cell ' + ((x + y) % 2 === 0 ? 'dark' : 'light');
@@ -1260,7 +1305,7 @@
         if (mover && mover.x === x && mover.y === y) { cls += ' arrive'; sty = `;--mx:${mover.dx};--my:${mover.dy}`; }
         h += pieceHTML(p, def, cls, false, sty);
       }
-      if (hits.has(x + ',' + y)) h += '<div class="boom"></div>';
+      if (hits.has(x + ',' + y) && !fx) h += '<div class="boom"></div>';
       const acts = map[x + ',' + y];
       if (acts) {
         const hl = hlFor(acts);
@@ -1277,6 +1322,58 @@
       d.innerHTML = h;
       b.appendChild(d);
     }
+    // что стояло на доске — чтобы при следующем ходе показать, как гибнет взятая фигура
+    prev2d = {};
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const p = G.board[y][x]; if (p) prev2d[x + ',' + y] = { p, def: G.def(p) }; }
+  }
+  let prev2d = null;
+  // какой выстрел рисовать на 2D-доске и когда он попадает (с), — по типу стрелка, как в 3D
+  function shotKind2d(shot) {
+    const f = G.find(shot.pid), t = f && f.p.type;
+    if (['archer', 'elite_archer', 'falconer', 'windwing'].includes(t)) return { k: 'bow', t: 0.4 };
+    if (t === 'shaman') return { k: 'bolt', t: 0.12, col: '#7dff6a' };
+    if (t === 'cherub') return { k: 'bolt', t: 0.12, col: '#ffc940' };
+    if (t === 'archmage' || t === 'elf_queen') return { k: 'ice', t: 0.5 };
+    if (t === 'skeleton_mage') return { k: 'necro', t: 0.6 };
+    if (t === 'octopus') return { k: 'ink', t: 0.32 };
+    if (t === 'obelisk') return { k: 'sink', t: 0.6 };
+    if (t === 'priest') return { k: 'light', t: 0.5 };
+    return { k: 'fire', t: 0.35 };
+  }
+  function fx2d(b, fx, shot, hits, prev) {
+    const host = b.parentElement; if (!host || !b.clientWidth) return;
+    const cs = b.clientWidth / 8, ox = b.offsetLeft + b.clientLeft, oy = b.offsetTop + b.clientTop;
+    const L = document.createElement('div'); L.className = 'fx2d';
+    L.style.cssText = `left:${ox}px;top:${oy}px;width:${cs * 8}px;height:${cs * 8}px;--cs:${cs}px;--t:${fx.t}s`;
+    const at = (x, y) => [(x + 0.5) * cs, (7 - y + 0.5) * cs];
+    let html = '';
+    if (shot) {
+      const [ax, ay] = at(shot.x, shot.y), [hx, hy] = at(shot.hits[0][0], shot.hits[0][1]);
+      const dx = hx - ax, dy = hy - ay, ang = Math.atan2(dy, dx) * 180 / Math.PI;
+      if (fx.k === 'bolt') {                                // ломаная молния от стрелка к цели, мерцает
+        const n = Math.max(5, Math.round(Math.hypot(dx, dy) / cs * 3)), pts = [];
+        for (let i = 0; i <= n; i++) { const k = i / n, j = i && i < n ? (Math.random() - 0.5) * cs * 0.35 : 0; pts.push(`${ax + dx * k - dy / Math.hypot(dx, dy) * j},${ay + dy * k + dx / Math.hypot(dx, dy) * j}`); }
+        html += `<svg class="bolt2d" style="--col:${fx.col}" viewBox="0 0 ${cs * 8} ${cs * 8}"><polyline points="${pts.join(' ')}"/><polyline class="core" points="${pts.join(' ')}"/></svg>`;
+      } else if (fx.k === 'light') {                        // Жрец: столб света бьёт в цель
+        html += `<div class="beam2d" style="left:${hx}px;top:${hy}px"></div>`;
+      } else if (fx.k === 'sink') {                         // Обелиск: под целью загорается пентаграмма
+        html += `<div class="penta2d" style="left:${hx}px;top:${hy}px"></div><div class="penta2d own" style="left:${ax}px;top:${ay}px"></div>`;
+      } else {                                              // снаряд летит: стрела, лёд, некромантия, чернила, огонь
+        const del = fx.k === 'necro' ? 0.3 : fx.k === 'ink' ? 0.1 : fx.k === 'bow' ? 0.1 : 0;
+        html += `<div class="proj2d k-${fx.k}" style="left:${ax}px;top:${ay}px;--dx:${dx}px;--dy:${dy}px;--ang:${ang}deg;--fly:${fx.t - del}s;--del:${del}s"><i></i></div>`;
+        if (fx.k === 'necro') html += `<div class="charge2d" style="left:${ax}px;top:${ay}px"></div>`;
+      }
+    }
+    for (const k of hits) {
+      const [x, y] = k.split(',').map(Number), [cx, cy] = at(x, y);
+      html += `<div class="hit2d k-${fx.k}" style="left:${cx}px;top:${cy}px"></div>`;
+      const was = prev && prev[k], now = G.board[y][x];
+      if (was && (!now || now.id !== was.p.id))             // взятая фигура гибнет в момент попадания
+        html += `<div class="die2d${fx.k === 'sink' ? ' sink' : ''}" style="left:${cx - cs / 2}px;top:${cy - cs / 2}px">${pieceHTML(was.p, was.def, '', false, '')}</div>`;
+    }
+    L.innerHTML = html;
+    host.appendChild(L);
+    setTimeout(() => L.remove(), (fx.t + 1.6) * 1000);
   }
   /* ---------- 2D-карта (левый верхний угол 3D-экрана) ---------- */
   const HC = { move: '#22c55e', capture: '#ef4444', ranged: '#f97316', summon: '#a855f7', revive: '#14b8a6', convert: '#c084fc',
@@ -1566,6 +1663,9 @@
   window.addEventListener('DOMContentLoaded', init);
   FC.UI = {
     get G() { return G; }, get ai() { return ai; }, get netSide() { return net ? net.side : null; }, onRender: null,
+    // для автопроверки 2D-эффектов: выстрел фигурой с клетки (x,y) по клетке (tx,ty), фигура-цель не трогается
+    fx2dTest: (x, y, tx, ty, type) => { const p = G.at(x, y); if (!p) return null; const was = p.type; if (type) p.type = type;
+      const k = shotKind2d({ pid: p.id }); p.type = was; fx2d($('board'), k, { pid: p.id, x, y, hits: [[tx, ty]] }, new Set([tx + ',' + ty]), null); return k; },
     // для WebGL-поля: клик, наведение и снятие выбора по координатам клетки
     click: (x, y) => { if (performance.now() < swallowUntil) return; onCell(x, y); },
     hover: (x, y, cx, cy) => hoverAt(x, y, cx, cy),

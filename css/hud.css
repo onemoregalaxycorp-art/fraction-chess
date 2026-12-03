@@ -262,3 +262,107 @@ body.viewgl #stage { position: absolute; inset: 0; height: auto; min-height: 0; 
 #unlockBtn { background: linear-gradient(135deg, #92400e, #7c2d12); border-color: #fbbf24aa; }
 #unlockBtn small { display: block; font-size: 12px; font-weight: 400; opacity: 0.85; }
 .ul-row { text-align: left; padding: 4px 0; border-bottom: 1px solid #ffffff12; font-size: 14px; }
+
+/* ---------- 2D-доска на WebGL-странице (кнопка «2D» рядом с видами камеры) ---------- */
+#board2d { display: none; position: absolute; inset: 0; align-items: flex-start; justify-content: center; padding-top: 96px; box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 40%, #2a2218 0%, #14100c 60%, #0a0c12 100%); }
+body.v2d #board2d { display: flex; }
+body.v2d #glhost { visibility: hidden; }
+body.v2d #minimap { display: none; }
+body.pref2d #views [data-preset].on { background: transparent; box-shadow: none; }
+#v2dBtn .v2dtxt { font: 800 12px/1 "Segoe UI", sans-serif; letter-spacing: .5px; }
+#board2d #board { --cs: min(calc((100vh - 112px) / 8.32), calc((100vw - 28px) / 8.32));
+  border: calc(var(--cs) * .16) solid #4a3320; border-radius: 10px; position: relative;
+  box-shadow: 0 0 0 2px #c9a46a55, 0 18px 50px #000c, inset 0 0 0 1px #0008;
+  background: #4a3320; }
+#board2d .cell.light { background: linear-gradient(135deg, #ecdcb8, #dcc79c); }
+#board2d .cell.dark { background: linear-gradient(135deg, #a07a52, #87633f); }
+#board2d .cell .rk, #board2d .cell .fl { color: #0009; }
+@media (max-width: 760px) { #board2d #board { --cs: min(calc((100vh - 112px) / 8.32), calc((100vw - 16px) / 8.32)); } }
+/* телефон лёжа: доска на всю высоту под верхней панелью, подписи прячутся (класс фигуры — значок в углу) */
+@media (max-height: 520px) {
+  #board2d { padding-top: 80px; }
+  #board2d #board { --cs: min(calc((100vh - 96px) / 8), calc((100vw - 26px) / 8)); border-width: 5px; }
+  #board2d .cell .rk, #board2d .cell .fl { display: none; }
+}
+
+/* жетон, как значок над фигурой в 3D: диск цвета фракции, внутри силуэт; цвет игрока — силуэт и ободок */
+.piece.tok { inset: 8%; border-width: 3px; transition: transform .15s;
+  background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--fc) 55%, #fff), var(--fc) 58%, color-mix(in srgb, var(--fc) 62%, #000)) !important;
+  box-shadow: 0 3px 6px #000a, inset 0 0 0 2px color-mix(in srgb, var(--fc) 50%, #fff), inset 0 -4px 8px #0004; }
+.piece.tok.o0 { border-color: #f8f5ec; } .piece.tok.o1 { border-color: #15171d; }
+.piece.tok .tglyph { font: calc(var(--cs) * .5)/1 "Segoe UI Symbol", "DejaVu Sans", serif; margin-top: -2%; }
+.piece.tok.o0 .tglyph { color: #111827; text-shadow: 0 1px 0 #fff6; }
+.piece.tok.o1 .tglyph { color: #f8fafc; text-shadow: 0 1px 2px #0009; }
+.piece.tok.royal { box-shadow: 0 0 0 2px #f5c518, 0 3px 8px #000a, inset 0 0 0 2px color-mix(in srgb, var(--fc) 50%, #fff), inset 0 -4px 8px #0004; }
+.piece.tok .ticon { position: absolute; inset: 15%; width: 70%; height: 70%; overflow: visible; }
+.piece.tok.o0 .ticon { color: #111827; filter: drop-shadow(0 1px 0 #fff6); }
+.piece.tok.o1 .ticon { color: #f8fafc; filter: drop-shadow(0 1px 1.5px #0009); }
+.piece.tok .pcls { position: absolute; right: -10%; bottom: -10%; width: 34%; height: 34%; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font: calc(var(--cs) * .16)/1 "Segoe UI Symbol", "DejaVu Sans", serif;
+  box-shadow: 0 0 0 1.5px #0008, 0 1px 3px #0009; z-index: 2; }
+.piece.tok.o0 .pcls { background: #f8f5ec; color: #111827; } .piece.tok.o1 .pcls { background: #15171d; color: #f8fafc; }.piece.tok .st { top: -8%; right: -10%; }
+.piece.tok.lifted { transform: translateY(-6%) scale(1.08); }
+.piece.tok.arrive { animation: arrive2d .3s ease-out; }
+/* эффекты 2D: слой поверх доски */
+.fx2d { position: absolute; pointer-events: none; z-index: 20; overflow: visible; }
+.fx2d > * { position: absolute; }
+.die2d { width: var(--cs); height: var(--cs); animation: die2d .5s ease-in var(--t) both; }
+@keyframes die2d { 0% { opacity: 1; transform: none; filter: none; } 30% { transform: scale(1.12) rotate(-6deg); filter: brightness(2.2); }
+  100% { opacity: 0; transform: scale(.4) rotate(25deg) translateY(30%); filter: brightness(.3) blur(2px); } }
+.die2d.sink { animation: sink2d 1.6s ease-in var(--t) both; }
+@keyframes sink2d { 0% { opacity: 1; transform: none; } 40% { transform: translateX(-3%) rotate(-3deg); filter: sepia(1) hue-rotate(-40deg) saturate(3); }
+  100% { opacity: 0; transform: translateY(45%) scale(.55); filter: sepia(1) hue-rotate(-40deg) saturate(3) brightness(.4); } }
+.hit2d { width: calc(var(--cs) * .9); height: calc(var(--cs) * .9); margin: calc(var(--cs) * -.45) 0 0 calc(var(--cs) * -.45); border-radius: 50%;
+  border: 4px solid #f97316; box-shadow: 0 0 18px #f97316, inset 0 0 14px #f97316; animation: hit2d .6s ease-out var(--t) both; }
+@keyframes hit2d { 0% { opacity: 0; transform: scale(.3); } 5% { opacity: 1; } 100% { opacity: 0; transform: scale(1.7); } }
+.hit2d.k-bow { border-color: #ccfbf1; box-shadow: 0 0 16px #5eead4, inset 0 0 10px #99f6e4; }
+.hit2d.k-ice { border-color: #bae6fd; box-shadow: 0 0 22px #38bdf8, inset 0 0 18px #e0f2fe; border-radius: 22%; }
+.hit2d.k-necro { border-color: #4ade80; box-shadow: 0 0 20px #22c55e, inset 0 0 16px #14532d; }
+.hit2d.k-ink { border-color: #2e1065; background: radial-gradient(#1e1036, #1e103600 70%); box-shadow: none; animation-duration: 1.4s; }
+.hit2d.k-sink, .hit2d.k-light { border-color: transparent; box-shadow: 0 0 26px #ff2a2a; }
+.hit2d.k-light { box-shadow: 0 0 30px #fff3c4, inset 0 0 20px #fde68a; }
+.hit2d.k-melee { border-color: #fbbf24; box-shadow: 0 0 12px #f59e0b; }
+.hit2d.k-bolt { border-color: #fff; box-shadow: 0 0 24px #fff, 0 0 40px #a3e635; }
+/* снаряд: летит из клетки стрелка в клетку цели; i — сам снаряд, ::before — след */
+.proj2d { width: 0; height: 0; animation: fly2d var(--fly) linear var(--del) both; }
+@keyframes fly2d { from { transform: translate(0, 0); opacity: 1; } 95% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.proj2d i { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%) rotate(var(--ang)); display: block; }
+.proj2d i::before { content: ''; position: absolute; right: 50%; top: 50%; transform: translateY(-50%); height: 40%; width: calc(var(--cs) * 1.4);
+  border-radius: 99px; }
+.proj2d.k-bow i { width: calc(var(--cs) * .7); height: 3px; background: linear-gradient(90deg, #fff 0 8%, #c9a46a 8% 86%, #e2e8f0 86%); border-radius: 2px; }
+.proj2d.k-bow i::before { width: calc(var(--cs) * 1.8); height: calc(var(--cs) * .34); right: 70%;
+  background: repeating-linear-gradient(115deg, #99f6e400 0 6px, #ccfbf1aa 6px 8px), linear-gradient(90deg, #5eead400, #99f6e466); }
+.proj2d.k-ice i { width: calc(var(--cs) * .34); height: calc(var(--cs) * .34); border-radius: 50%;
+  background: radial-gradient(circle at 40% 40%, #fff, #7dd3fc 45%, #0ea5e900 72%); box-shadow: 0 0 14px #38bdf8; }
+.proj2d.k-ice i::before { background: linear-gradient(90deg, #7dd3fc00, #bae6fdaa); }
+.proj2d.k-necro i { width: calc(var(--cs) * .34); height: calc(var(--cs) * .34); border-radius: 50%;
+  background: radial-gradient(circle, #ecfdf5, #22c55e 45%, #14532d00 72%); box-shadow: 0 0 14px #22c55e; }
+.proj2d.k-necro i::before { background: linear-gradient(90deg, #0f1a1200, #0f1a12cc 60%, #22c55e88); }
+.proj2d.k-fire i { width: calc(var(--cs) * .36); height: calc(var(--cs) * .36); border-radius: 50%;
+  background: radial-gradient(circle, #fff7d6, #ff8a3d 45%, #ff5a0000 72%); box-shadow: 0 0 16px #ff8a3d; }
+.proj2d.k-fire i::before { background: linear-gradient(90deg, #ff6a1a00, #ff8a3daa); }
+.proj2d.k-ink { animation-name: fly2dArc; }
+@keyframes fly2dArc { from { transform: translate(0, 0); } 50% { transform: translate(calc(var(--dx) / 2), calc(var(--dy) / 2 - var(--cs) * .6)); }
+  95% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.proj2d.k-ink i { width: calc(var(--cs) * .32); height: calc(var(--cs) * .26); border-radius: 50%; background: radial-gradient(circle at 35% 35%, #6d4aa8, #1e1036 60%); box-shadow: 0 2px 4px #000a; }
+.charge2d { width: calc(var(--cs) * .7); height: calc(var(--cs) * .7); margin: calc(var(--cs) * -.35) 0 0 calc(var(--cs) * -.35); border-radius: 50%;
+  background: radial-gradient(#bbf7d0, #22c55e66 40%, #22c55e00 70%); animation: charge2d .35s ease-in both; }
+@keyframes charge2d { from { transform: scale(.2); opacity: .3; } 85% { transform: scale(1); opacity: 1; } to { opacity: 0; } }
+.bolt2d { left: 0; top: 0; width: 100%; height: 100%; overflow: visible; animation: bolt2d .6s steps(1) both; }
+.bolt2d polyline { fill: none; stroke: var(--col); stroke-width: 10; stroke-linejoin: round; filter: drop-shadow(0 0 6px var(--col)); opacity: .85; }
+.bolt2d polyline.core { stroke: #fff; stroke-width: 3.5; filter: none; opacity: 1; }
+@keyframes bolt2d { 0% { opacity: 1; } 20% { opacity: .2; } 30% { opacity: 1; } 55% { opacity: .15; } 65% { opacity: .9; } 90%, 100% { opacity: 0; } }
+.beam2d { width: calc(var(--cs) * .5); height: calc(var(--cs) * 6); margin-left: calc(var(--cs) * -.25); transform: translateY(-100%); transform-origin: bottom;
+  background: linear-gradient(0deg, #fffbe8, #fde68a 30%, #fde68a00); filter: blur(2px); animation: beam2d 1s ease-out both; }
+@keyframes beam2d { from { opacity: 0; transform: translateY(-100%) scaleX(.2); } 40% { opacity: 1; transform: translateY(-100%) scaleX(1); } to { opacity: 0; transform: translateY(-100%) scaleX(.6); } }
+.penta2d { width: calc(var(--cs) * .95); height: calc(var(--cs) * .95); margin: calc(var(--cs) * -.475) 0 0 calc(var(--cs) * -.475); border-radius: 50%;
+  border: 3px solid #ff2a2a; box-shadow: 0 0 16px #ff0000, inset 0 0 12px #ff000088;
+  background: conic-gradient(from 0deg, #ff2a2a22, #ff000000 20%, #ff2a2a22 40%, #ff000000 60%, #ff2a2a22 80%, #ff000000);
+  animation: penta2d 2.4s linear var(--t) both; }
+.penta2d::after { content: '⛧'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #ff3030;
+  font-size: calc(var(--cs) * .7); text-shadow: 0 0 8px #f00; }
+.penta2d.own { animation-delay: 0s; animation-duration: 2.8s; }
+@keyframes penta2d { from { opacity: 0; transform: rotate(0deg) scale(.6); } 12% { opacity: 1; transform: rotate(40deg) scale(1); } 80% { opacity: 1; } to { opacity: 0; transform: rotate(300deg) scale(1); } }
+.boardpick { margin-left: 10px; color: #cbd5e1; font-size: 14px; }
+.boardpick select { margin-left: 4px; background: #1b2030; color: #e5e7eb; border: 1px solid #475569; border-radius: 6px; padding: 3px 6px; font: inherit; }
