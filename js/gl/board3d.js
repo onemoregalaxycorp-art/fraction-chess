@@ -21,9 +21,15 @@ const BOARDS = {
   demons: { path: 'boards/demons', X0: -0.664, CW: 0.1663, Y0: -0.592, RH: 0.154, ZS: -0.1592, ZD: -0.0296,
     lights: [[-0.8, 0.5, 0xff5a1f, 9], [0.62, -0.72, 0xff3b1f, 9], [0.27, -0.78, 0xff7a2a, 6], [0.75, 0.75, 0xff4020, 5]],
     rim: 0xff4a2a, fog: 0x120707, flies: 0xff8a3a, own: 'south' },
+  // каменная доска в стиле общих фигур (Meshy, арт reports/board-art/doska_1a.png): светлый камень, бронзовые руны,
+  // бирюзовые кристаллы; сетка измерена по виду сверху, поле ровное (светлые и тёмные клетки на одной высоте)
+  stone: { path: 'boards/stone', X0: -0.6549, CW: 0.16227, Y0: -0.5822, RH: 0.15957, ZS: -0.136, ZD: 0,
+    lights: [[0.50, 0.79, 0x5eead4, 7], [-0.74, 0.76, 0x5eead4, 5], [-0.76, -0.63, 0x5eead4, 6], [0.79, -0.22, 0x5eead4, 4]],
+    rim: 0x5eead4, fog: 0x0b1014, flies: 0x99f6e4, own: 'south', floaters: true },
 };
-// у какой фракции какая доска (остальные — болото)
+// своя доска есть у Демонов и Нежити; все остальные фракции играют на общей каменной
 const FACTION_BOARD = { demons: 'demons', undead: 'swamp' };
+const DEFAULT_BOARD = 'stone';
 for (const b of Object.values(BOARDS)) { b.CX = b.X0 + 4 * b.CW; b.CY = b.Y0 + 4 * b.RH; }
 /* Игровое поле общее для обеих половин: клетка 1×1, центр доски в (0,0); ряды 1–4 (белые) — z > 0, ряды 5–8 — z < 0.
    Каждая диорама масштабируется так, чтобы её клетки совпали с этой сеткой, и обрезается по середине доски. */
@@ -37,7 +43,7 @@ const cellY = (gx, gy) => {
   if (!Number.isInteger(gx) || !Number.isInteger(gy)) return 0;
   if (conv.has(gx + ',' + gy)) return TILE_TOP;
   if ((gx + gy) % 2 !== 0) return 0;
-  const b = BOARDS[halves[gy < 4 ? 0 : 1] || 'swamp'];
+  const b = BOARDS[halves[gy < 4 ? 0 : 1] || DEFAULT_BOARD];
   return b.ZD / b.RH;
 };
 const cellPos = (gx, gy) => new THREE.Vector3(gx + 0.5 - 4, cellY(gx, gy), -(gy + 0.5 - 4));
@@ -155,7 +161,7 @@ function loadAssets() {
     res(true);
   }, undefined, () => { status.textContent = `Не удалось загрузить models/${p}.glb`; res(false); }));
   Promise.all(paths.map(one)).then(() => {
-    switchBoard(pendingModel ? boardFor(pendingModel.game) : ['swamp', 'swamp'], true);
+    switchBoard(pendingModel ? boardFor(pendingModel.game) : [DEFAULT_BOARD, DEFAULT_BOARD], true);
     ready = true;
     status.classList.add('hidden');
     if (location.protocol === 'file:') {
@@ -168,7 +174,7 @@ function loadAssets() {
 // доска партии: каждая половина — доска фракции, которая на ней стоит (белые — ряды 1–4, чёрные — 5–8)
 function boardFor(G) {
   const f = G && G.players ? G.players.map(p => p.faction) : [];
-  return [0, 1].map(i => FACTION_BOARD[f[i]] || 'swamp');
+  return [0, 1].map(i => FACTION_BOARD[f[i]] || DEFAULT_BOARD);
 }
 // своя копия диорамы со своими материалами (у двух половин разные плоскости обрезки)
 const dioramaCache = {};
@@ -191,11 +197,13 @@ function switchBoard(keys, force) {
   const same = keys[0] === keys[1];
   let groundY = -1.05, any = false;
   boardLights.clear();
+  clearFloaters();
   keys.forEach((key, side) => {
     if (same && side === 1) return;                       // одна и та же доска — целиком, без шва
     const b = BOARDS[key], d = diorama(key, side), m = models[b.path];
     if (!d) return;
     any = true;
+    if (b.floaters) addFloaters(same ? -1 : side);
     d.scale.set(1 / b.CW, 1 / ((b.CW + b.RH) / 2), 1 / b.RH);
     d.position.set(-b.CX / b.CW, -b.ZS / ((b.CW + b.RH) / 2), b.CY / b.RH);
     // фракции всегда достаётся «своя» половина доски (b.own: south — ряды 1–4 диорамы, у демонов сторона с котлом;
@@ -226,6 +234,30 @@ function switchBoard(keys, force) {
   if (fireflies) fireflies.material.color.copy(mix(B0.flies, B1.flies));
   addLabels();
   scene.remove(hoverMark); hoverMark = cellFrame(0xffffff, 0.35); hoverMark.visible = false; scene.add(hoverMark);
+}
+/* ---------- парящие кристаллы над рамкой каменной доски: медленно вращаются и покачиваются (в модели их нет) ---------- */
+let floaters = null;
+// точки над рамкой со стороны белых (z > 0); для чёрных — зеркально; [x, высота, z, размер]
+const FLOAT_SPOTS = [[-5.3, 1.7, 2.4, 1], [-4.9, 2.7, 0.7, 0.7], [5.25, 1.5, 1.3, 0.9], [4.8, 2.5, 3.4, 0.6], [1.9, 2.9, 5.1, 0.8], [-2.5, 2.1, 5.3, 1.1], [5.5, 1.1, 4.4, 0.5]];
+function clearFloaters() {
+  if (!floaters) return;
+  scene.remove(floaters);
+  floaters.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  floaters = null;
+}
+function addFloaters(side) {                             // side: 0 — половина белых, 1 — чёрных, -1 — вся доска
+  if (!floaters) { floaters = new THREE.Group(); scene.add(floaters); }
+  const mat = new THREE.MeshStandardMaterial({ color: 0xa5f3e6, emissive: 0x2dd4bf, emissiveIntensity: 1.3, metalness: 0.1, roughness: 0.18, transparent: true, opacity: 0.92 });
+  const sides = side < 0 ? [0, 1] : [side];
+  for (const s of sides) FLOAT_SPOTS.forEach(([x, y, z, k], i) => {
+    const g = new THREE.Group(), sg = s ? -1 : 1;
+    const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.2 * k), mat); c.scale.y = 2.3; c.castShadow = false;
+    const glowS = glowSprite(0x5eead4, 1.3 * k); glowS.material.opacity = 0.45;
+    g.add(c, glowS); g.position.set(x * sg, y, z * sg);
+    g.userData = { y, ph: i * 1.7 + s * 0.9, spin: 0.25 + (i % 3) * 0.12, tilt: 0.25 * ((i % 2) ? 1 : -1) };
+    c.rotation.z = g.userData.tilt;
+    floaters.add(g);
+  });
 }
 /* ---------- захват клеток: клетка на чужой половине перекрашивается в дизайн доски фракции, которая на неё встала ----------
    Картинку клетки снимаем ортокамерой сверху с настоящей доски этой фракции (без фигур и подсветки), по одной на цвет клетки. */
@@ -281,7 +313,7 @@ function updateConv(model, delayFor) {
   if (halves[0] === halves[1]) return;                                  // одна доска на всех — нечего перекрашивать
   for (const c of model.cells) {
     if (!c.p || !c.def) continue;
-    const key = FACTION_BOARD[c.def.faction] || 'swamp', k = c.x + ',' + c.y;
+    const key = FACTION_BOARD[c.def.faction] || DEFAULT_BOARD, k = c.x + ',' + c.y;
     if ((conv.get(k) || homeBoard(c.x, c.y)) !== key) setConv(c.x, c.y, key, delayFor(c));
   }
 }
@@ -306,10 +338,38 @@ function textSprite(text, color, bg, size = 128, scale = 0.5) {
   s.scale.setScalar(scale); s.renderOrder = 5;
   return s;
 }
-// фигуры стоят прямо на доске, без подставок; у своих моделей фракций (нежить, демоны) чёрные чуть затемнены,
+/* значок над фигурой — тот же жетон, что на 2D-доске и 2D-карте (js/icons2d.js): диск цвета фракции, силуэт и ободок
+   цветом игрока; силуэт из SVG рисуется на холст, когда картинка загрузится */
+const cellName = (x, y) => 'abcdefgh'[x] + (y + 1);
+function badgeTexture(p, def, cell) {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), fc = FC.FACTIONS[def.faction].color;
+  const fg = p.owner ? '#f8fafc' : '#111827', ring = p.owner ? '#15171d' : '#f8f5ec';
+  if (def.royal || def.royalLook) { g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fillStyle = '#f5c518'; g.fill(); }
+  g.beginPath(); g.arc(64, 64, 57, 0, Math.PI * 2); g.fillStyle = ring; g.fill();
+  g.beginPath(); g.arc(64, 64, 51, 0, Math.PI * 2); g.fillStyle = fc; g.fill();
+  const hl = g.createRadialGradient(48, 42, 4, 64, 64, 52); hl.addColorStop(0, 'rgba(255,255,255,0.35)'); hl.addColorStop(1, 'rgba(0,0,0,0.18)');
+  g.fillStyle = hl; g.fill();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const ic = FC.TOKEN_ICON ? FC.TOKEN_ICON(p, def, cell) : { svg: null, glyph: def.glyph || FC.GLYPH[def.cls] };
+  if (ic.svg) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200">${ic.svg.replace(/currentColor/g, fg).replace(/var\(--fc\)/g, fc)}</svg>`;
+    const im = new Image();
+    im.onload = () => { g.drawImage(im, 26, 26, 76, 76); tex.needsUpdate = true; };
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  } else {
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `bold ${ic.glyph.length > 2 ? 40 : 62}px "Segoe UI Symbol","Segoe UI Emoji",sans-serif`; g.fillText(ic.glyph + '︎', 64, 68);
+  }
+  return tex;
+}
+function badgeSprite(p, def, cell) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTexture(p, def, cell), depthWrite: false, transparent: true }));
+  s.scale.setScalar(0.44); s.renderOrder = 5; return s;
+}// фигуры стоят прямо на доске, без подставок; у своих моделей фракций (нежить, демоны) чёрные чуть затемнены,
 // чтобы стороны различались (раньше их различала подставка цвета игрока)
 const OWN_TINT = [0xffffff, 0x8a8e99];
-function makePiece(p, def) {
+function makePiece(p, def, cell) {
   const root = new THREE.Group();
   let shape = def.shape || def.cls;     // def.shape — свой силуэт фигуры (например, Инженер не похож на пешку)
   // пешка, дошедшая до края доски: усилилась, осталась пешкой или превратилась в свою единственную фигуру (у кого есть выбор — обычная фигура)
@@ -329,8 +389,8 @@ function makePiece(p, def) {
     inst.rotation.y = (p.owner === 0 ? Math.PI : 0) + (std ? STD_YAW[shape] || 0 : 0);     // фигуры смотрят на соперника
     root.add(inst); root.userData.body = inst;
     top = m.size.y * k + 0.15;
-    if (std) {                          // общая модель: значок над фигурой, как у фигур из кода
-      const glyph = textSprite(def.glyph || FC.GLYPH[def.cls], p.owner ? '#f3f4f6' : '#111827', FC.FACTIONS[def.faction].color, 128, 0.42);
+    {                                   // значок над фигурой (у всех фигур, и у своих моделей Нежити и Демонов)
+      const glyph = badgeSprite(p, def, cell);
       glyph.position.y = top + 0.2; root.add(glyph); root.userData.glyph = glyph;
       top += 0.45;
     }
@@ -342,7 +402,7 @@ function makePiece(p, def) {
     body.rotation.y = p.owner === 0 ? Math.PI : 0;     // конь смотрит на соперника, как и модели
     root.add(body); root.userData.body = body;
     top = STD_H[shape] + 0.1;
-    const glyph = textSprite(def.glyph || FC.GLYPH[def.cls], p.owner ? '#f3f4f6' : '#111827', FC.FACTIONS[def.faction].color, 128, 0.42);
+    const glyph = badgeSprite(p, def, cell);
     glyph.position.y = top + 0.25; root.add(glyph); root.userData.glyph = glyph;
     top += 0.5;
   }
@@ -461,7 +521,7 @@ function render(model) {
     if (e && (e.type !== p.type || e.owner !== p.owner || e.evolved !== !!p.evolved)) { piecesGroup.remove(e.obj); pieces.delete(p.id); e = null; }
     const target = cellPos(c.x, c.y);
     if (!e) {
-      const obj = makePiece(p, c.def);
+      const obj = makePiece(p, c.def, cellName(c.x, c.y));
       obj.position.copy(target);
       piecesGroup.add(obj);
       e = { obj, x: c.x, y: c.y, type: p.type, owner: p.owner, evolved: !!p.evolved, stat: '', baseY: target.y };
@@ -471,6 +531,9 @@ function render(model) {
       if (model.mover && model.mover.pid === p.id) moveInfo = animateMove(e, c, target);
       else e.obj.position.copy(target);
       e.x = c.x; e.y = c.y; e.baseY = target.y;
+      if (p.type === 'archon' && e.obj.userData.glyph) {   // у Архонта на значке — его клетка
+        const m = e.obj.userData.glyph.material; m.map.dispose(); m.map = badgeTexture(p, c.def, cellName(c.x, c.y)); m.needsUpdate = true;
+      }
     }
     // статусы и приподнятая выбранная фигура
     const st = statusText(p);
@@ -1450,6 +1513,7 @@ function tick() {
   const pulse = 0.55 + 0.45 * Math.sin(t * 5);
   const slow = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.2));     // медленное мерцание сдвига линий
   hlGroup.traverse(o => { if (o.material && o.material.userData.base != null) o.material.opacity = o.material.userData.base * (o.material.userData.slow ? slow : pulse); });
+  if (floaters) for (const g of floaters.children) { const u = g.userData; g.position.y = u.y + Math.sin(t * 0.7 + u.ph) * 0.18; g.children[0].rotation.y += dt * u.spin; }
   if (fireflies) {
     const a = fireflies.geometry.attributes.position, seed = fireflies.userData.seed;
     for (let i = 0; i < a.count; i++) a.setY(i, seed[i * 3 + 1] + Math.sin(t * 0.8 + seed[i * 3]) * 0.4);

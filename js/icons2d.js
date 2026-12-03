@@ -152,4 +152,10 @@
   };
   I.oyster_ill = I.oyster;
   FC.ICON2D = (type, ctx) => I[type] ? I[type](ctx) : null;
+  // значок жетона фигуры — общий для 2D-доски, 2D-карты и значков над фигурами в 3D:
+  // svg — силуэт (у механизмов, кроме Королевского, — нет), glyph — запасной символ; cell — клетка (для Архонта)
+  FC.TOKEN_ICON = (p, def, cell) => ({
+    svg: !def.mech || p.type === 'royal_mech' ? FC.ICON2D(p.type, cell ? { cell } : null) : null,
+    glyph: def.mech ? FC.GLYPH[def.cls] : def.glyph || FC.GLYPH[def.cls],
+  });
 })((typeof window !== 'undefined' ? window : globalThis).FC = (typeof window !== 'undefined' ? window : globalThis).FC || {});

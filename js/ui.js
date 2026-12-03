@@ -1164,11 +1164,11 @@
     // значок — силуэт фигуры (js/icons2d.js) и маленький шахматный значок хода в углу; у механизмов и классических
     // фигур — обычная шахматная фигура
     if (FC.VIEW === 'gl' && !flat) {
-      let ctx2 = null;
-      if (p.type === 'archon' && G) { const f = G.find(p.id); if (f) ctx2 = { cell: 'abcdefgh'[f.x] + (f.y + 1) }; }
-      const svg = (!def.mech || p.type === 'royal_mech') && FC.ICON2D ? FC.ICON2D(p.type, ctx2) : null;   // механизмы — шахматные фигуры, кроме Королевского (корона)
-      const inner = svg ? `<svg class="ticon" viewBox="0 0 100 100">${svg}</svg><span class="pcls">${FC.GLYPH[def.cls]}︎</span>`
-        : `<span class="tglyph">${def.mech ? FC.GLYPH[def.cls] : def.glyph || FC.GLYPH[def.cls]}︎</span>`;
+      let cell = null;
+      if (p.type === 'archon' && G) { const f = G.find(p.id); if (f) cell = 'abcdefgh'[f.x] + (f.y + 1); }
+      const ic = FC.TOKEN_ICON ? FC.TOKEN_ICON(p, def, cell) : { svg: null, glyph: def.glyph || FC.GLYPH[def.cls] };
+      const inner = ic.svg ? `<svg class="ticon" viewBox="0 0 100 100">${ic.svg}</svg><span class="pcls">${FC.GLYPH[def.cls]}︎</span>`
+        : `<span class="tglyph">${ic.glyph}︎</span>`;
       return `<div class="piece tok o${p.owner}${extraCls || ''}${def.royal || def.royalLook ? ' royal' : ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}">${inner}${st ? `<span class="st">${st}</span>` : ''}</div>`;
     }
     return `<div class="piece o${p.owner}${extraCls || ''}${p.petrified ? ' stone' : ''}" style="--fc:${F.color}${sty}">${glyph}<span class="abbr" data-noi18n>${FC.ab ? FC.ab(def) : def.abbr}</span>${st ? `<span class="st">${st}</span>` : ''}</div>`;
@@ -1431,7 +1431,9 @@
       if (green[k]) inner += `<span class="tr green"></span><span class="tn green">${green[k]}</span>`;
       if (p) {
         const d = G.def(p), F = FC.FACTIONS[d.faction];
-        inner += `<span class="mp o${p.owner}${d.royal || d.royalLook ? ' roy' : ''}${d.royal && th[p.owner] ? ' chk' : ''}" style="--fc:${F.color}">${d.glyph || (FC.ab ? FC.ab(d) : d.abbr)}</span>`;
+        const ic = FC.TOKEN_ICON ? FC.TOKEN_ICON(p, d, p.type === 'archon' ? 'abcdefgh'[x] + (y + 1) : null) : null;   // тот же значок, что на 2D-доске
+        inner += `<span class="mp tk o${p.owner}${d.royal || d.royalLook ? ' roy' : ''}${d.royal && th[p.owner] ? ' chk' : ''}" style="--fc:${F.color}">` +
+          (ic && ic.svg ? `<svg viewBox="0 0 100 100">${ic.svg}</svg>` : ic ? `${ic.glyph}︎` : d.glyph || (FC.ab ? FC.ab(d) : d.abbr)) + `</span>`;
       }
       const acts = map[k];
       if (acts) {

@@ -366,3 +366,8 @@ body.pref2d #views [data-preset].on { background: transparent; box-shadow: none;
 @keyframes penta2d { from { opacity: 0; transform: rotate(0deg) scale(.6); } 12% { opacity: 1; transform: rotate(40deg) scale(1); } 80% { opacity: 1; } to { opacity: 0; transform: rotate(300deg) scale(1); } }
 .boardpick { margin-left: 10px; color: #cbd5e1; font-size: 14px; }
 .boardpick select { margin-left: 4px; background: #1b2030; color: #e5e7eb; border: 1px solid #475569; border-radius: 6px; padding: 3px 6px; font: inherit; }
+
+/* 2D-карта: жетоны как на 2D-доске — диск цвета фракции, силуэт и ободок цветом игрока */
+#minimap .mp.tk { background: var(--fc); border: 1.5px solid; box-sizing: border-box; overflow: hidden; }
+#minimap .mp.tk.o0 { border-color: #f8f5ec; color: #111827; } #minimap .mp.tk.o1 { border-color: #15171d; color: #f8fafc; }
+#minimap .mp.tk svg { width: 82%; height: 82%; }
