@@ -305,21 +305,11 @@ function textSprite(text, color, bg, size = 128, scale = 0.5) {
   s.scale.setScalar(scale); s.renderOrder = 5;
   return s;
 }
-function baseRing(owner, faction) {
-  const g = new THREE.Group();
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.46, 0.08, 40),
-    new THREE.MeshStandardMaterial({ color: OWNER_COLOR[owner], roughness: 0.45, metalness: 0.3 }));
-  disc.position.y = 0.04; disc.castShadow = disc.receiveShadow = true;
-  const fc = new THREE.Color(FC.FACTIONS[faction].color);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.445, 0.025, 8, 48),
-    new THREE.MeshStandardMaterial({ color: fc, emissive: fc, emissiveIntensity: 1.2 }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = 0.085;
-  g.add(disc, rim);
-  return g;
-}
+// фигуры стоят прямо на доске, без подставок; у своих моделей фракций (нежить, демоны) чёрные чуть затемнены,
+// чтобы стороны различались (раньше их различала подставка цвета игрока)
+const OWN_TINT = [0xffffff, 0x8a8e99];
 function makePiece(p, def) {
   const root = new THREE.Group();
-  root.add(baseRing(p.owner, def.faction));
   let shape = def.shape || def.cls;     // def.shape — свой силуэт фигуры (например, Инженер не похож на пешку)
   // пешка, дошедшая до края доски: усилилась, осталась пешкой или превратилась в свою единственную фигуру (у кого есть выбор — обычная фигура)
   if ((shape === 'pawn' && (p.evolved || UP_PAWN.has(p.type))) || p.fromPawn) shape = 'pawn_up';
@@ -328,12 +318,13 @@ function makePiece(p, def) {
   if (m) {
     const inst = m.scene.clone(true);
     if (std) inst.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.setHex(STD_TINT[p.owner]); } });
+    else if (p.owner === 1) inst.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(OWN_TINT[1])); } });
     const h = (own && MODEL_H[p.type]) || HEIGHT[shape] || 1.4;
     let k = h / m.size.y;
     const wide = Math.max(m.size.x, m.size.z) * k;
     if (wide > 0.92) k *= 0.92 / wide;
     inst.scale.setScalar(k);
-    inst.position.y = 0.08;
+    inst.position.y = 0;
     inst.rotation.y = (p.owner === 0 ? Math.PI : 0) + (std ? STD_YAW[shape] || 0 : 0);     // фигуры смотрят на соперника
     root.add(inst); root.userData.body = inst;
     top = m.size.y * k + 0.15;
@@ -346,7 +337,7 @@ function makePiece(p, def) {
     const body = stdPiece(shape, new THREE.MeshStandardMaterial({
       color: OWNER_COLOR[p.owner], roughness: 0.3, metalness: 0.2,
       emissive: new THREE.Color(FC.FACTIONS[def.faction].color), emissiveIntensity: 0.06 }));
-    body.position.y = 0.08;
+    body.position.y = 0;
     body.rotation.y = p.owner === 0 ? Math.PI : 0;     // конь смотрит на соперника, как и модели
     root.add(body); root.userData.body = body;
     top = STD_H[shape] + 0.1;
