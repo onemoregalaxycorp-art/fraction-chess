@@ -132,7 +132,21 @@
       `<circle ${CUT} cx="40" cy="42" r="6"/><circle ${CUT} cx="60" cy="42" r="6"/><circle ${F} cx="40" cy="43" r="2.6"/><circle ${F} cx="60" cy="43" r="2.6"/>`,
     angler: () => `<path ${F} d="M10 60 Q20 30 54 30 Q86 34 88 60 Q86 88 54 90 Q20 90 10 60 Z"/><path ${CUT} d="M22 64 L28 76 L34 66 L40 80 L46 66 L52 80 L58 66 L64 78 L70 64 Z"/>` +
       `<circle ${CUT} cx="64" cy="48" r="6"/><circle ${F} cx="65" cy="48" r="2.5"/><path ${line(4)} d="M50 32 Q46 10 26 12"/><circle ${F} cx="24" cy="13" r="7"/>`,
-    shark: () => `<path ${F} d="M8 88 Q40 80 50 46 Q56 22 70 10 Q66 40 78 70 Q84 84 92 88 Z"/><path ${cutLine(3)} d="M4 92 Q50 84 96 92"/>`,
+    // голова акулы в три четверти, задрана вверх: острая морда и гладкие жаберные щели, злой глаз, широкая пасть с крупными клыками
+    shark: () => {
+      // зубы вдоль кривой (x0,y0)-(cx,cy)-(x1,y1), остриём по вертикали (dir = 1 вниз, -1 вверх); ближние (у морды) крупнее
+      const row = (x0, y0, cx, cy, x1, y1, n, len, dir) => Array.from({ length: n }, (_, i) => {
+        const at = t => [(1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1];
+        const [ax, ay] = at(i / n), [bx, by] = at((i + 1) / n), [mx, my] = at((i + 0.5) / n), k = 1.22 - 0.55 * (i + 0.5) / n;
+        return `M${ax.toFixed(1)} ${ay.toFixed(1)} L${bx.toFixed(1)} ${by.toFixed(1)} L${mx.toFixed(1)} ${(my + dir * len * k).toFixed(1)} Z`;
+      }).join(' ');
+      return `<g transform="rotate(20 50 50) translate(50 52) scale(0.9) translate(-50 -50)"><path ${F} d="M0 38 Q20 18 48 17 L58 0 L68 20 Q92 26 98 50 L98 82 Q80 96 56 94 L42 100 L44 90 Q24 88 13 76 Q6 62 0 38 Z"/>` +
+        `<path ${CUT} d="M9 47 Q38 38 74 54 Q70 86 40 88 Q14 82 9 47 Z"/>` +
+        `<path ${F} d="${row(9, 47, 38, 38, 74, 54, 7, 11, 1)} ${row(17, 77, 44, 96, 72, 62, 6, 10, -1)}"/>` +
+        `<path ${CUT} d="M38 28 Q52 22 62 30 Q50 40 38 28 Z"/><circle ${F} cx="50" cy="29" r="3.4"/>` +
+        `<path ${CUT} d="M10 27 Q17 24 23 28 Q15 32 10 27 Z"/><circle ${F} cx="16" cy="27.5" r="1.6"/><path ${cutLine(2.5)} d="M6 36 L12 35"/>` +
+        `<path ${cutLine(3.5)} d="M78 46 Q74 60 78 74 M86 44 Q82 60 86 76 M94 48 Q90 62 94 78"/></g>`;
+    },
     oyster: () => `<path ${F} d="M10 60 Q14 22 50 18 Q86 22 90 60 Z"/><path ${cutLine(3)} d="M20 56 Q26 36 34 30 M34 56 Q38 34 44 26 M50 56 L50 22 M66 56 Q62 34 56 26 M80 56 Q74 36 66 30"/>` +
       `<path ${F} d="M10 64 Q50 98 90 64 Z"/><circle ${CUT} cx="50" cy="66" r="12"/><circle ${F} cx="50" cy="66" r="8"/>`,
     // Галларцы
