@@ -475,12 +475,18 @@
     const [k1, k2] = kind.split('.');
     const pool = k2 ? (c[k1] || {})[k2] : c[kind];
     if (!pool || !pool.length) return null;
-    const base = rnd(pool);
+    vars = vars || {};
+    // если у лидера есть записанные реплики этого вида — берём из них (например, на пешке реплики с {p} без голоса,
+    // поэтому выбираем озвученную без названия фигуры); нет ни одной — любую, она пойдёт текстом
+    const voiced = t => /\{p\}/.test(t) ? !!(FC.VOICE_P && FC.VOICE_P[t] && vars.cls && FC.VOICE_P[t][vars.cls]) : !!(FC.VOICE_LINES && FC.VOICE_LINES[t]);
+    const vpool = pool.filter(voiced);
+    const base = rnd(vpool.length ? vpool : pool);
     let t = base, extra = null;
     // Лич примерно в каждой 4-й реплике напоминает о бессмертной армии; Дварф и ТХ'Зсал — чуть реже о своём
     const chance = f === 'undead' ? 0.25 : f === 'dwarves' ? 0.3 : f === 'elves' ? 0.3 : f === 'chthon' ? 0.2 : f === 'gallars' ? 0.2 : f === 'angels' ? 0.15 : 0;
-    if (c.extra && Math.random() < chance) { extra = rnd(c.extra); t += ' ' + extra; }
-    vars = vars || {};
+    // добавка к озвученной реплике — тоже только из озвученных, чтобы реплика не осталась без голоса
+    const xpool = c.extra && (voiced(base) && c.extra.some(voiced) ? c.extra.filter(voiced) : c.extra);
+    if (xpool && Math.random() < chance) { extra = rnd(xpool); t += ' ' + extra; }
     let voice;
     if (/\{p\}/.test(base)) {
       const rec = FC.VOICE_P && FC.VOICE_P[base] && vars.cls && FC.VOICE_P[base][vars.cls];
@@ -584,6 +590,25 @@
       devour_0: C.chthon.abil.devour[0], devour_1: C.chthon.abil.devour[1], devour_2: C.chthon.abil.devour[2],
       warp_0: C.chthon.abil.warp[0], warp_1: C.chthon.abil.warp[1], warp_2: C.chthon.abil.warp[2]
     }).map(([f, t]) => [t, 'voice/chthon/' + f + '.webm'])));
+
+  /* диалоги встречи фракций: файл voice/<фракция>/vs_<соперник>_<номер реплики в MATCHUPS>; у Людей — в списке выше */
+  const MU_FILES = {
+    elves: ['mp3', 'vs_orcs_0', 'vs_orcs_2', 'vs_dwarves_1', 'vs_dwarves_3', 'vs_elves_0', 'vs_elves_1', 'vs_elves_2', 'vs_elves_3', 'vs_gallars_0', 'vs_gallars_2'],
+    undead: ['mp3', 'vs_undead_0', 'vs_undead_1', 'vs_undead_2', 'vs_angels_0', 'vs_angels_2'],
+    angels: ['webm', 'vs_demons_0', 'vs_demons_2', 'vs_undead_1', 'vs_undead_3', 'vs_angels_0', 'vs_angels_1', 'vs_angels_2', 'vs_angels_3'],
+    fishfolk: ['webm', 'vs_orcs_1', 'vs_orcs_3', 'vs_chthon_1', 'vs_chthon_3', 'vs_fishfolk_0', 'vs_fishfolk_1', 'vs_fishfolk_2'],
+    chthon: ['webm', 'vs_chthon_0', 'vs_chthon_1', 'vs_chthon_2', 'vs_fishfolk_0', 'vs_fishfolk_2', 'vs_gallars_0', 'vs_gallars_2']
+  };
+  for (const [key, ls] of Object.entries(MATCHUPS)) {
+    const [fa, fb] = key.split('-');
+    ls.forEach(([who, t], i) => {
+      const f = who === 'a' ? fa : fb, n = 'vs_' + (who === 'a' ? fb : fa) + '_' + i, m = MU_FILES[f];
+      if (m && m.includes(n) && !FC.VOICE_LINES[t]) FC.VOICE_LINES[t] = 'voice/' + f + '/' + n + '.' + m[0];
+    });
+  }
+  // «Ничья. Достойная игра с обеих сторон.» (js/reactions.js) — голосом лидера стороны, которая её говорит
+  FC.VOICE_DRAW = { humans: 'voice/humans/draw.mp3', elves: 'voice/elves/draw.mp3', undead: 'voice/undead/draw.mp3',
+    angels: 'voice/angels/draw.webm', fishfolk: 'voice/fishfolk/draw.webm', chthon: 'voice/chthon/draw.webm' };
 
   /* реплики с {p} записаны целиком под каждый класс фигуры (конь, ладья, ферзь, король, слон; пешка — без голоса):
      шаблон реплики → { класс: файл }. Род и падеж в записи согласованы с классом, текст на экране не меняется */

@@ -295,7 +295,8 @@
       const f = fac(G, s), text = CH().line(f, w === -1 ? 'intro' : kind, { foe: G.faction(1 - s).name, name: G.players[s].kingName });
       if (text && w !== -1) lines.push({ who: CH().speaker(f), side: cfg.place[s], text, mood: kind === 'win' ? 'happy' : 'angry' });
     }
-    if (w === -1) lines.push({ who: CH().speaker(fac(G, cfg.sides[1] ? 1 : 0)), side: cfg.place[cfg.sides[1] ? 1 : 0], text: 'Ничья. Достойная игра с обеих сторон.' });
+    if (w === -1) { const ds = cfg.sides[1] ? 1 : 0, dv = FC.VOICE_DRAW && FC.VOICE_DRAW[fac(G, ds)];   // «Ничья» — голосом этого лидера, если записана
+      lines.push({ who: CH().speaker(fac(G, ds)), side: cfg.place[ds], text: 'Ничья. Достойная игра с обеих сторон.', voice: dv || undefined }); }
     T().skip();
     return T().say(lines.concat(extra || []), { modal: true });
   }
