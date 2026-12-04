@@ -1072,22 +1072,46 @@
 
   /* фоновая музыка: один трек по кругу, тихо. Браузер не даёт звуку начаться без действия игрока,
      поэтому музыка включается после первого клика или нажатия клавиши. Настройки — FC.SET.music, FC.SET.musicVol. */
+  /* два трека: спокойный (меню и начало партии) и эпичный (вторая половина партии, когда взята половина фигур).
+     Смена — плавным переходом за 3 с; phase('calm' | 'battle') вызывает js/ui.js */
   const Music = (() => {
-    let el = null, armed = false;
+    const SRC = { calm: 'music/menu_theme.mp3', battle: 'music/battle_theme.mp3' };
+    const els = {}, bad = {};
+    let cur = 'calm', el = null, armed = false, fadeT = null;
     function want() { const st = FC.SET || {}; return st.music !== false && (st.musicVol == null ? 40 : st.musicVol) > 0; }
     function vol() { const st = FC.SET || {}; return Math.max(0, Math.min(1, (st.musicVol == null ? 40 : st.musicVol) / 100)) * 0.5; }
+    function track(k) {
+      if (!els[k]) { const a = els[k] = new Audio(SRC[k]); a.loop = true; a.preload = 'auto'; a.onerror = () => { bad[k] = true; if (cur === k) phase('calm'); }; }
+      return els[k];
+    }
     function apply() {
-      if (!want()) { if (el) el.pause(); return; }
-      if (!el) { el = new Audio('music/menu_theme.mp3'); el.loop = true; el.preload = 'auto'; }
-      el.volume = vol();
+      if (!want()) { Object.values(els).forEach(a => a.pause()); return; }
+      el = track(cur);
+      if (!fadeT) el.volume = vol();
       if (el.paused) el.play().catch(() => arm());
+    }
+    // плавно перейти на другой трек; новый трек начинается сначала
+    function phase(k) {
+      if (!SRC[k] || bad[k] || k === cur) return;
+      const from = els[cur]; cur = k;
+      clearInterval(fadeT); fadeT = null;
+      if (!want()) { if (from) from.pause(); return; }
+      const to = track(k); to.currentTime = 0; to.volume = 0;
+      to.play().catch(() => arm());
+      const t0 = performance.now(), v = vol();
+      fadeT = setInterval(() => {
+        const x = Math.min(1, (performance.now() - t0) / 3000);
+        to.volume = v * x; if (from) from.volume = v * (1 - x);
+        if (x >= 1) { clearInterval(fadeT); fadeT = null; if (from) from.pause(); }
+      }, 50);
+      el = to;
     }
     function arm() {
       if (armed) return; armed = true;
       const go = () => { armed = false; removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true); apply(); };
       addEventListener('pointerdown', go, true); addEventListener('keydown', go, true);
     }
-    return { apply, get playing() { return !!el && !el.paused; } };
+    return { apply, phase, get phaseNow() { return cur; }, get playing() { return !!el && !el.paused; } };
   })();
   FC.Music = Music;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => Music.apply()); else Music.apply();

@@ -381,6 +381,7 @@
     net = null; onlineRole = null; netQueue.length = 0;
     if (FC.Talk) FC.Talk.skip();
     gameAI = null; unlockTarget = null;
+    if (FC.Music) FC.Music.phase('calm');
     G = null; busy = false; sel = null; ctx = null; closeMenu(); setPanel(false); if ($('tutor')) $('tutor').classList.add('hidden'); if ($('pieceBtn')) $('pieceBtn').classList.add('hidden'); $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); }
 
   // online: { f0, f1, first, side } — сетевая партия (side — за какую сторону играет это устройство)
@@ -391,6 +392,7 @@
     forceFac = null; botMoves = 0;
     if (online) { gameAI = null; unlockTarget = null; }
     G = new FC.Game(ff[0], ff[1]);
+    if (FC.Music) FC.Music.phase('calm');
     { const n = [0, 0]; for (const row of G.board) for (const p of row) if (p) n[p.owner]++; G._stat = { t0: Date.now(), n }; }
     // имя Короля Галларцев по сети — одно на оба устройства
     if (online && online.names && FC.gallarName) G.players.forEach((pl, i) => { if (pl.kingName) pl.kingName = FC.gallarName(online.names[i]); });
@@ -948,10 +950,18 @@
       return;
     }
     G.endTurn(); sel = null; ctx = null; render();
+    musicPhase();
     if (G.winner != null) { gameOver(); return; }
     if (FC.Sfx && threats()[G.turn]) FC.Sfx.play('check', 0.35);
     if (FC.React) FC.React.after(G);
     maybeAI();
+  }
+  // эпичная музыка во второй половине партии: на доске осталась половина фигур (или меньше) от начального числа
+  function musicPhase() {
+    if (!FC.Music || !G || !G._stat) return;
+    let now = 0; for (const row of G.board) for (const p of row) if (p) now++;
+    const start = G._stat.n[0] + G._stat.n[1];
+    if (now * 2 <= start) FC.Music.phase('battle');
   }
   function maybeAI() {
     if (!G || G.winner != null || !ai[G.turn]) return;
