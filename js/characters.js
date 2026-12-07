@@ -591,13 +591,23 @@
       warp_0: C.chthon.abil.warp[0], warp_1: C.chthon.abil.warp[1], warp_2: C.chthon.abil.warp[2]
     }).map(([f, t]) => [t, 'voice/chthon/' + f + '.webm'])));
 
+  // Галларцы — Король, клон голоса по записи автора: все реплики без подстановок ({name}, {o} — без голоса)
+  {
+    const g = C.gallars, GV = {};
+    for (const k of ['intro', 'good', 'bad', 'check', 'checked', 'win', 'lose', 'extra']) (g[k] || []).forEach((t, i) => { if (!/\{/.test(t)) GV[k + '_' + i] = t; });
+    for (const k in g.abil) g.abil[k].forEach((t, i) => { if (!/\{/.test(t)) GV[k + '_' + i] = t; });
+    for (const k in g.chess) g.chess[k].forEach((t, i) => { if (!/\{/.test(t)) GV['chess_' + k + '_' + i] = t; });
+    Object.assign(FC.VOICE_LINES, VO('gallars', GV));
+  }
   /* диалоги встречи фракций: файл voice/<фракция>/vs_<соперник>_<номер реплики в MATCHUPS>; у Людей — в списке выше */
   const MU_FILES = {
     elves: ['mp3', 'vs_orcs_0', 'vs_orcs_2', 'vs_dwarves_1', 'vs_dwarves_3', 'vs_elves_0', 'vs_elves_1', 'vs_elves_2', 'vs_elves_3', 'vs_gallars_0', 'vs_gallars_2'],
     undead: ['mp3', 'vs_undead_0', 'vs_undead_1', 'vs_undead_2', 'vs_angels_0', 'vs_angels_2'],
     angels: ['webm', 'vs_demons_0', 'vs_demons_2', 'vs_undead_1', 'vs_undead_3', 'vs_angels_0', 'vs_angels_1', 'vs_angels_2', 'vs_angels_3'],
     fishfolk: ['webm', 'vs_orcs_1', 'vs_orcs_3', 'vs_chthon_1', 'vs_chthon_3', 'vs_fishfolk_0', 'vs_fishfolk_1', 'vs_fishfolk_2'],
-    chthon: ['webm', 'vs_chthon_0', 'vs_chthon_1', 'vs_chthon_2', 'vs_fishfolk_0', 'vs_fishfolk_2', 'vs_gallars_0', 'vs_gallars_2']
+    chthon: ['webm', 'vs_chthon_0', 'vs_chthon_1', 'vs_chthon_2', 'vs_fishfolk_0', 'vs_fishfolk_2', 'vs_gallars_0', 'vs_gallars_2'],
+    gallars: ['mp3', 'vs_humans_0', 'vs_humans_2', 'vs_humans_4', 'vs_orcs_1', 'vs_orcs_3', 'vs_elves_1', 'vs_elves_3', 'vs_dwarves_1', 'vs_dwarves_3',
+      'vs_chthon_1', 'vs_chthon_3', 'vs_gallars_0', 'vs_gallars_1', 'vs_gallars_2', 'vs_gallars_3']
   };
   for (const [key, ls] of Object.entries(MATCHUPS)) {
     const [fa, fb] = key.split('-');
@@ -608,7 +618,7 @@
   }
   // «Ничья. Достойная игра с обеих сторон.» (js/reactions.js) — голосом лидера стороны, которая её говорит
   FC.VOICE_DRAW = { humans: 'voice/humans/draw.mp3', elves: 'voice/elves/draw.mp3', undead: 'voice/undead/draw.mp3',
-    angels: 'voice/angels/draw.webm', fishfolk: 'voice/fishfolk/draw.webm', chthon: 'voice/chthon/draw.webm' };
+    angels: 'voice/angels/draw.webm', fishfolk: 'voice/fishfolk/draw.webm', chthon: 'voice/chthon/draw.webm', gallars: 'voice/gallars/draw.mp3' };
 
   /* реплики с {p} записаны целиком под каждый класс фигуры (конь, ладья, ферзь, король, слон; пешка — без голоса):
      шаблон реплики → { класс: файл }. Род и падеж в записи согласованы с классом, текст на экране не меняется */
@@ -627,7 +637,8 @@
     VP('undead', 'mp3', KINDS('undead', BASIC)),
     VP('angels', 'webm', KINDS('angels', [...BASIC, 'abil.redeem'])),
     VP('fishfolk', 'webm', KINDS('fishfolk', [...BASIC, 'abil.petrify'])),
-    VP('chthon', 'webm', KINDS('chthon', [...BASIC, 'abil.infect', 'abil.mind'])));
+    VP('chthon', 'webm', KINDS('chthon', [...BASIC, 'abil.infect', 'abil.mind'])),
+    VP('gallars', 'mp3', KINDS('gallars', BASIC)));
 
   FC.Chars = { C, line, lineV, speaker, GREAT, matchup, PORTRAITS };
 })((typeof window !== 'undefined' ? window : globalThis).FC);
