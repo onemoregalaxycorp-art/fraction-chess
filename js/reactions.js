@@ -125,7 +125,8 @@
       case 'demons': {
         if (a.revive || /Король демонов возрождён/.test(logs)) return { key: 'revive', force: true };
         const st = /похищает ход фигуры «([^»]+)»/.exec(logs);
-        if (st) return { key: 'steal', chance: 0.7, p: st[1] };
+        // класс фигуры, чей ход украден, — для озвучки реплики с {p} (в логе только название)
+        if (st) return { key: 'steal', chance: 0.7, p: st[1], cls: tc || cl(Object.keys(FC.PIECES).find(t => FC.PIECES[t].name === st[1])) };
         if (a.stolen) return { key: 'useStolen', chance: 0.6 };
         if (/Призван Имп/.test(logs)) return { key: 'imp', chance: 0.3 };
         return null;
