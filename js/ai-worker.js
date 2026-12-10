@@ -5,8 +5,11 @@ self.window = self;
 self.FC = {};
 importScripts('engine.js', 'factions/humans.js', 'factions/orcs.js', 'factions/demons.js', 'factions/undead.js',
   'factions/dwarves.js', 'factions/elves.js', 'factions/chthon.js', 'factions/angels.js', 'factions/fishfolk.js', 'factions/gallars.js', 'ai.js');
+let extraLoaded = false;
 self.onmessage = e => {
-  const { id, f, snap, owner, depth, budget } = e.data;
+  const { id, f, snap, owner, depth, budget, extra } = e.data;
+  // дополнительные скрипты правил, которые страница подключила сверх обычных (фракция для разработки)
+  if (extra && !extraLoaded) { extraLoaded = true; try { importScripts(...extra); } catch (err) { } }
   try {
     const G = new FC.Game(f[0], f[1]);
     G.restore(snap);

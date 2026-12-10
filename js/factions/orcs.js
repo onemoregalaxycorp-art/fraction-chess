@@ -2,144 +2,134 @@
 (function (FC) {
   FC.defineFaction('orcs', {
     name: 'Орки и гоблины', color: '#16a34a',
-    desc: 'Агрессия, прорывы и прыжки через фигуры. Орк-воин, Вождь, Хоп-гоблин и Шаман едят две фигуры подряд, если они стоят вплотную друг к другу (вторым взятием — даже лидера: шах и мат).',
+    desc: 'Бьют как в шашках: перепрыгивают врага на свободную клетку за ним и могут прыгнуть ещё раз — до 2 фигур за ход (второй — даже лидера: шах и мат). Нельзя перепрыгнуть — бьют как в шахматах. Вождь и Орк-воин 2-м нажатием съедают двух врагов, стоящих вплотную друг за другом. Всадник бьёт как конь.',
     back: ['orc_warrior', 'rider', 'rogue', 'chief', 'shaman', 'rogue', 'rider', 'orc_warrior'], pawn: 'goblin'
   });
   const WARRIOR_RANGE = 7;   // Большой орк-воин (было 5)
-  const DBL_RANGE = 4;      // двойной прорыв Вождя и Плута: второй враг не дальше 4 клеток (у Орка-воина — его дальность 7)
-  const DBL_RULE = r => `«Двойной прорыв» (2-е нажатие): если между двумя врагами на линии есть свободные клетки, а второй стоит не дальше ${r} клеток, съедает обоих и шагает на 1 клетку дальше (если свободно).`;
-  const DOUBLE = 'Двойное взятие: если сразу за взятой фигурой (вплотную, в том же направлении) стоит ещё один враг — съедает обоих и встаёт на место второго. Вторым взятием можно бить и вражеского лидера — это шах, а если уйти некуда — мат.';
-  // второй целью двойного взятия может быть и вражеский лидер: так Орки дают шах и мат двойным взятием
-  const capSecond = (c, x, y) => c.cap(x, y);
+  const MAX_CHAIN = 2;       // не больше 2 взятий подряд за ход (решение автора 08.12.2026)
 
-  /* Двойное взятие: враг E1 на (tx,ty) и враг E2 вплотную за ним (tx+dx, ty+dy).
-     after(g, x, y) — дополнительный шаг после взятия (у Орка-воина и Вождя). */
-  function dbl(c, tx, ty, dx, dy, after) {
-    const ux = tx + dx, uy = ty + dy;
-    if (!c.cap(tx, ty) || !capSecond(c, ux, uy)) return;
-    const p = c.p, fx = c.x, fy = c.y;
-    c.add('capture', ux, uy, 'Двойное взятие: две фигуры подряд', g => {
-      g.capture(tx, ty, p); g.capture(ux, uy, p); g.move(fx, fy, ux, uy);
-      if (after) after(g, ux, uy);
-    }, { hits: [[tx, ty], [ux, uy]] });
-  }
-  /* Линейное движение с обычным взятием + двойным взятием вплотную */
-  function slideDbl(c, dirs, max, after) {
-    const G = c.G;
+  /* ---------- Шашечное взятие (решение автора 08.12.2026) ----------
+     Фигура идёт по своим направлениям (не дальше range клеток) до первого врага и перепрыгивает его
+     на клетку сразу за ним, если она свободна. С клетки приземления — цепочка: следующий прыжок тем же
+     способом, в любом из своих направлений. Взятие по желанию: можно остановиться после любого прыжка.
+     Если за врагом занято или край доски — обычное взятие (встать на клетку врага), цепочка на этом кончается.
+     Съеденные в цепочке фигуры остаются препятствием до конца хода: второй раз через них не прыгнуть.
+     После взятия лидера цепочка не продолжается.
+     o.move — добавлять обычные ходы на пустые клетки; o.passAllies — проходит сквозь одну свою фигуру за ход (Гоблин-плут). */
+  const RULE_JUMP = 'Бьёт как в шашках: перепрыгивает врага на свободную клетку сразу за ним.';
+  const RULE_CHAIN = 'С клетки приземления может прыгнуть ещё раз и съесть вторую фигуру (по желанию; не больше 2 взятий подряд за ход). Вторую фигуру — только прыжком: если перепрыгнуть её нельзя, взять её этим ходом нельзя. Вторым прыжком можно бить и вражеского лидера — это шах и мат.';
+  const RULE_EDGE = 'Если перепрыгнуть первого врага нельзя (за ним занято или край доски) — бьёт его как в обычных шахматах: встаёт на его клетку, и на этом ход заканчивается.';
+  const RULE_DOUBLE = r => `2-е нажатие — «Двойное взятие»: два врага стоят друг за другом вплотную по направлению хода (первый — не дальше ${r} клеток, путь до него свободен) — съедает обоих и встаёт за вторым, если там свободно, иначе — на место второго. Вторым можно бить и вражеского лидера.`;
+  /* 2-е нажатие Вождя и Орка-воина: два врага вплотную друг за другом на линии */
+  function doubleTake(c, dirs, range) {
+    const G = c.G, p = c.p, fx = c.x, fy = c.y, R = Math.min(range, c.maxRange || 8);
     for (const [dx, dy] of dirs) {
-      for (let k = 1; k <= max; k++) {
-        const tx = c.x + dx * k, ty = c.y + dy * k;
+      for (let k = 1; k <= R; k++) {
+        const tx = fx + dx * k, ty = fy + dy * k;
         if (!G.inB(tx, ty)) break;
-        if (!G.at(tx, ty)) { c.melee(tx, ty); continue; }
-        if (c.cap(tx, ty)) { c.melee(tx, ty); dbl(c, tx, ty, dx, dy, after); }
+        if (!G.at(tx, ty)) continue;
+        const ux = tx + dx, uy = ty + dy;
+        if (c.cap(tx, ty) && G.inB(ux, uy) && G.at(ux, uy) && c.cap(ux, uy)) {
+          const bx = ux + dx, by = uy + dy, land = G.inB(bx, by) && G.empty(bx, by) ? [bx, by] : [ux, uy];
+          c.add('capture', land[0], land[1], `Двойное взятие: «${G.name(G.at(tx, ty))}» и «${G.name(G.at(ux, uy))}»`, g => {
+            g.capture(tx, ty, p); if (g.at(ux, uy)) g.capture(ux, uy, p); g.move(fx, fy, land[0], land[1]);
+          }, { hits: [[tx, ty], [ux, uy]], alt: land[0] === ux && land[1] === uy ? [[tx, ty]] : [[tx, ty], [ux, uy]] });
+        }
         break;
       }
     }
+    if (!c.acts.length) c.note('«Двойное взятие» — нужны два врага вплотную друг за другом по линии хода.');
   }
-  const stepOn = (dx, dy) => (g, x, y) => { if (g.empty(x + dx, y + dy)) g.move(x, y, x + dx, y + dy); };
+  function jumps(c, dirs, range, o) {
+    o = o || {};
+    const G = c.G, p = c.p, fx = c.x, fy = c.y, side = c.side;
+    const R = Math.min(range, c.maxRange || 8);
+    const has = (caps, x, y) => caps.some(q => q[0] === x && q[1] === y);
+    const at = (x, y) => (x === fx && y === fy) ? null : G.at(x, y);   // своя исходная клетка пуста во время хода
+    const royal = q => G.partsOf ? G.partsOf(q).some(t => FC.PIECES[t] && FC.PIECES[t].royal) : !!G.def(q).royal;
+    const finish = (caps, land, label, alt) => c.add('capture', land[0], land[1], label, g => {
+      for (const [hx, hy] of caps) if (g.at(hx, hy)) g.capture(hx, hy, p);
+      g.move(fx, fy, land[0], land[1]);
+    }, Object.assign({ hits: caps.map(q => q.slice()) }, alt ? { alt } : {}));
+    const name = (caps) => caps.length === 1 ? '' : ` (${caps.length} ${caps.length < 5 ? 'фигуры' : 'фигур'}: ${caps.map(q => FC.sq(q[0], q[1])).join(', ')})`;
+    // одна и та же позиция (клетка + набор съеденных), достигнутая разными путями, перебирается один раз
+    const seen = new Set();
+    const fresh = (x, y, caps) => {
+      const key = x + ',' + y + '|' + caps.map(q => q[0] + q[1] * 8).sort((a, b) => a - b).join('.');
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    };
+    function dfs(x, y, caps) {
+      for (const [dx, dy] of dirs) {
+        let ally = 0;
+        for (let k = 1; k <= R; k++) {
+          const tx = x + dx * k, ty = y + dy * k;
+          if (!G.inB(tx, ty) || has(caps, tx, ty)) break;
+          const q = at(tx, ty);
+          if (!q) {
+            if (!caps.length && o.move) c.melee(tx, ty, ally ? 'Перемещение (через союзника)' : 'Перемещение');
+            continue;
+          }
+          if (q.owner === side) { if (o.passAllies && !ally) { ally = 1; continue; } break; }
+          if (!c.cap(tx, ty)) break;
+          const lx = tx + dx, ly = ty + dy, nc = caps.concat([[tx, ty]]);
+          const free = G.inB(lx, ly) && !at(lx, ly) && !has(caps, lx, ly);
+          if (free) {
+            if (!fresh(lx, ly, nc)) break;
+            finish(nc, [lx, ly], (caps.length ? 'Цепочка взятий' : `Прыжок через «${G.name(q)}»`) + name(nc), caps.length ? null : [[tx, ty]]);
+            if (nc.length < MAX_CHAIN && !royal(q)) dfs(lx, ly, nc);
+          } else if (!caps.length && fresh(tx, ty, nc)) {   // обычное взятие — только первым; второе в цепочке — только прыжком
+            finish(nc, [tx, ty], (caps.length ? 'Цепочка взятий' : 'Взятие') + ' (перепрыгнуть некуда)' + name(nc));
+          }
+          break;
+        }
+      }
+    }
+    dfs(fx, fy, []);
+  }
 
   FC.definePiece('goblin', {
     name: 'Гоблин', faction: 'orcs', cls: 'pawn', abbr: 'Гб', promote: 'hop_goblin',
-    rules: ['Ходит на 1 клетку вперёд.', 'Берёт фигуру прямо перед собой (только одну — двойного взятия нет).',
-      'С начальной позиции — двойной ход на 2 клетки вперёд.', 'На краю доски становится Хоп-гоблином.'],
+    rules: ['Ходит на 1 клетку вперёд.', 'С начальной позиции — двойной ход на 2 клетки вперёд.',
+      'Бьёт как шашка, прямо вперёд: перепрыгивает врага перед собой на свободную клетку за ним и может прыгать дальше вперёд цепочкой.',
+      RULE_EDGE, 'На краю доски становится Хоп-гоблином.'],
     normal(c) {
       const [x1, y1] = c.rel(0, 1);
       if (c.empty(x1, y1)) {
         c.melee(x1, y1);
         const [x2, y2] = c.rel(0, 2);
         if (!c.p.moved && !c.p.summoned && c.empty(x2, y2)) c.melee(x2, y2, 'Двойной ход');
-      } else if (c.cap(x1, y1)) {
-        c.melee(x1, y1, 'Взятие прямо перед собой');
       }
+      jumps(c, [[0, c.fwd]], 1);
     }
   });
 
   FC.definePiece('hop_goblin', {
     name: 'Хоп-гоблин', faction: 'orcs', cls: 'pawn', abbr: 'Хг',
-    rules: ['На 1–2 клетки по вертикали или горизонтали, без прыжков.', 'Берёт на клетке приземления (допущение прототипа).', DOUBLE],
-    normal(c) { slideDbl(c, FC.ORTH, 2); }
+    rules: ['На 1–2 клетки по вертикали или горизонтали, без прыжков через фигуры при обычном ходе.',
+      'Бьёт как шашка: враг не дальше 2 клеток по прямой — перепрыгивает его на клетку за ним.', RULE_CHAIN, RULE_EDGE],
+    normal(c) { jumps(c, FC.ORTH, 2, { move: true }); }
   });
 
   FC.definePiece('rogue', {
     name: 'Гоблин-плут', faction: 'orcs', cls: 'bishop', abbr: 'Пл',
-    rules: ['Ходит и берёт как обычный слон — по диагонали на любое расстояние.', 'Перепрыгивать может только союзные фигуры; вражеская фигура останавливает его.',
-      '«Прорыв»: берёт первого врага на диагонали и обязан шагнуть ещё на 1 клетку дальше, если она свободна. Если занята — остаётся на клетке взятой фигуры.',
-      'Двух врагов вплотную одним ходом не берёт.', DBL_RULE(DBL_RANGE)],
-    special(c) { breakthrough(c, true, FC.DIAG, DBL_RANGE); if (!c.acts.length) c.note('Нет диагонали с двумя врагами (с промежутком) для двойного прорыва.'); },
-    normal(c) {
-      const G = c.G, p = c.p, fx = c.x, fy = c.y;
-      for (const [dx, dy] of FC.DIAG) {
-        let jumped = false;
-        for (let k = 1; k < 8; k++) {
-          const tx = fx + dx * k, ty = fy + dy * k;
-          if (!G.inB(tx, ty)) break;
-          const q = G.at(tx, ty);
-          if (!q) { c.melee(tx, ty, jumped ? 'Перемещение (через союзника)' : 'Перемещение'); continue; }
-          if (q.owner === c.side) { jumped = true; continue; }      // союзника перепрыгивает
-          if (c.cap(tx, ty)) {
-            const l1 = [tx + dx, ty + dy], free = G.empty(l1[0], l1[1]);
-            c.add('capture', tx, ty, free ? 'Прорыв: взятие + шаг вперёд' : 'Прорыв: взятие (шаг вперёд невозможен)', g => {
-              g.capture(tx, ty, p);
-              const L = g.empty(l1[0], l1[1]) ? l1 : [tx, ty];
-              g.move(fx, fy, L[0], L[1]);
-            });
-          }
-          break;                                                    // через врага — нельзя
-        }
-      }
-    }
+    rules: ['Ходит как слон — по диагонали на любое расстояние.', 'За ход может перепрыгнуть одну свою фигуру (не больше одной).',
+      RULE_JUMP + ' Враг — первый на диагонали.', RULE_CHAIN, RULE_EDGE],
+    normal(c) { jumps(c, FC.DIAG, 7, { move: true, passAllies: true }); }
   });
-
-  function breakthrough(c, dbl2, dirs, range) {
-    const G = c.G, p = c.p, fx = c.x, fy = c.y;
-    for (const [dx, dy] of dirs) {
-      for (let k = 1; k <= range; k++) {
-        const tx = fx + dx * k, ty = fy + dy * k;
-        if (!G.inB(tx, ty)) break;
-        if (!G.at(tx, ty)) { if (!dbl2) c.melee(tx, ty); continue; }
-        if (!c.cap(tx, ty)) break;
-        const l1 = [tx + dx, ty + dy];
-        if (!dbl2) {
-          c.add('capture', tx, ty, G.empty(l1[0], l1[1]) ? 'Прорыв: взятие + шаг вперёд' : 'Прорыв: взятие (шаг вперёд невозможен)', g => {
-            g.capture(tx, ty, p);
-            const L = g.empty(l1[0], l1[1]) ? l1 : [tx, ty];
-            g.move(fx, fy, L[0], L[1]);
-          });
-          dbl(c, tx, ty, dx, dy, stepOn(dx, dy));
-        } else if (G.empty(l1[0], l1[1])) {
-          for (let m = k + 2; m <= range; m++) {
-            const ux = fx + dx * m, uy = fy + dy * m;
-            if (!G.inB(ux, uy)) break;
-            if (!G.at(ux, uy)) continue;
-            if (capSecond(c, ux, uy)) {
-              const l2 = [ux + dx, uy + dy];
-              c.add('capture', ux, uy, 'Прорыв: двойное взятие через клетку + шаг вперёд', g => {
-                g.capture(tx, ty, p); g.capture(ux, uy, p);
-                const L = g.empty(l2[0], l2[1]) ? l2 : [ux, uy];
-                g.move(fx, fy, L[0], L[1]);
-              }, { hits: [[tx, ty], [ux, uy]] });
-            }
-            break;
-          }
-        }
-        break;
-      }
-    }
-  }
 
   FC.definePiece('orc_warrior', {
     name: 'Большой орк-воин', faction: 'orcs', cls: 'rook', abbr: 'Ор',
-    rules: [`По вертикали/горизонтали до ${WARRIOR_RANGE} клеток, без прыжков.`,
-      `«Прорыв»: берёт первого врага на линии (в пределах ${WARRIOR_RANGE}) и обязан шагнуть на 1 клетку дальше, если она свободна.`,
-      'Два врага вплотную друг к другу — съедает обоих и шагает дальше.', DBL_RULE(WARRIOR_RANGE)],
-    normal(c) { breakthrough(c, false, FC.ORTH, WARRIOR_RANGE); },
-    special(c) { breakthrough(c, true, FC.ORTH, WARRIOR_RANGE); if (!c.acts.length) c.note('Нет линии с двумя врагами (с промежутком) для двойного прорыва.'); }
+    rules: [`По вертикали/горизонтали до ${WARRIOR_RANGE} клеток, без прыжков через фигуры при обычном ходе.`,
+      RULE_JUMP + ` Враг — первый на линии, в пределах ${WARRIOR_RANGE} клеток.`, RULE_CHAIN, RULE_EDGE, RULE_DOUBLE(WARRIOR_RANGE)],
+    normal(c) { jumps(c, FC.ORTH, WARRIOR_RANGE, { move: true }); },
+    special(c) { doubleTake(c, FC.ORTH, WARRIOR_RANGE); }
   });
 
   FC.definePiece('rider', {
     name: 'Всадник', faction: 'orcs', cls: 'knight', abbr: 'Вс',
     rules: ['Ходит как конь — все 8 прыжков «буквой Г», вперёд и назад.',
-      'Плюс дальний прыжок «3 вперёд + 1 вбок» (всего 10 вариантов).', 'Перепрыгивает фигуры.', 'Двойного взятия нет.'],
+      'Плюс дальний прыжок «3 вперёд + 1 вбок» (всего 10 вариантов).', 'Перепрыгивает фигуры.', 'Бьёт как конь — встаёт на клетку врага (шашечного взятия нет).'],
     normal(c) {
       // 8 прыжков коня и (±1, 3 вперёд)
       const f = c.fwd;
@@ -149,61 +139,21 @@
 
   FC.definePiece('chief', {
     name: 'Вождь орды', faction: 'orcs', cls: 'queen', abbr: 'Вж',
-    rules: ['«Рывок завоевателя» (1-е нажатие): ходит как ферзь; после взятия обязан шагнуть ещё на 1 клетку в том же направлении, если она свободна.',
-      'Два врага вплотную друг к другу — съедает обоих, затем шаг на 1 клетку.',
-      '«Неудержимая ярость» (2-е нажатие): враг вплотную + следующий враг на той же линии — оба уничтожаются, Вождь перепрыгивает всё и встаёт на самую дальнюю свободную клетку к краю.', DBL_RULE(DBL_RANGE)],
-    normal(c) {
-      const G = c.G, p = c.p, fx = c.x, fy = c.y;
-      for (const [dx, dy] of FC.ALL8) {
-        for (let k = 1; k < 8; k++) {
-          const tx = fx + dx * k, ty = fy + dy * k;
-          if (!G.inB(tx, ty)) break;
-          if (!G.at(tx, ty)) { c.melee(tx, ty); continue; }
-          if (c.cap(tx, ty)) {
-            const nx = tx + dx, ny = ty + dy;
-            c.add('capture', tx, ty, G.empty(nx, ny) ? 'Рывок завоевателя: взятие + шаг на 1 клетку' : 'Взятие (дальнейший шаг невозможен)', g => {
-              g.capture(tx, ty, p); g.move(fx, fy, tx, ty);
-              if (g.empty(nx, ny)) g.move(tx, ty, nx, ny);
-            });
-            dbl(c, tx, ty, dx, dy, stepOn(dx, dy));
-          }
-          break;
-        }
-      }
-    },
-    special(c) {
-      const G = c.G, p = c.p, fx = c.x, fy = c.y;
-      for (const [dx, dy] of FC.ALL8) {
-        const x1 = fx + dx, y1 = fy + dy;
-        if (!c.cap(x1, y1)) continue;
-        let n = 1; while (G.inB(fx + dx * (n + 1), fy + dy * (n + 1))) n++;
-        for (let m = 2; m <= n; m++) {
-          const ux = fx + dx * m, uy = fy + dy * m;
-          if (!G.at(ux, uy)) continue;
-          if (capSecond(c, ux, uy)) {
-            let land = [ux, uy];
-            for (let e = n; e > m; e--) { const lx = fx + dx * e, ly = fy + dy * e; if (G.empty(lx, ly)) { land = [lx, ly]; break; } }
-            c.add('capture', ux, uy, `Неудержимая ярость: 2 взятия, рывок на ${FC.sq(land[0], land[1])}`, g => {
-              g.capture(x1, y1, p); g.capture(ux, uy, p); g.move(fx, fy, land[0], land[1]);
-            }, { hits: [[x1, y1], [ux, uy]] });
-          } else c.note('За первым врагом стоит не враг — ярость невозможна.');
-          break;
-        }
-      }
-      breakthrough(c, true, FC.ALL8, DBL_RANGE);
-      if (!c.acts.length) c.note('«Ярость» требует врага вплотную и ещё одного врага дальше на той же линии; «Двойной прорыв» — двух врагов на линии с промежутком.');
-    }
+    rules: ['Ходит как ферзь.', RULE_JUMP + ' Враг — первый на линии, на любом расстоянии.', RULE_CHAIN, RULE_EDGE, RULE_DOUBLE(7)],
+    normal(c) { jumps(c, FC.ALL8, 7, { move: true }); },
+    special(c) { doubleTake(c, FC.ALL8, 7); }
   });
 
   FC.definePiece('shaman', {
     name: 'Старейшина-шаман', faction: 'orcs', cls: 'king', abbr: 'Шм', royal: true, ranged: true,
-    rules: ['Ходит как король (допущение прототипа).', DOUBLE,
+    rules: ['Ходит как король (допущение прототипа).',
+      'Бьёт как шашка: соседнего врага перепрыгивает на клетку за ним; может прыгать дальше цепочкой.', RULE_EDGE,
       '2-е нажатие — дальняя атака ровно на 2 клетки по вертикали, горизонтали или диагонали; фигура посередине блокирует.',
       'Перезарядка после атаки.',
       'Лидер: нельзя ходить под шах; мат — поражение.'],
     normal(c) {
-      c.leap(FC.ALL8);
-      for (const [dx, dy] of FC.ALL8) dbl(c, c.x + dx, c.y + dy, dx, dy);
+      c.leap(FC.ALL8, { capture: false });
+      jumps(c, FC.ALL8, 1);
     },
     special(c) {
       const G = c.G;

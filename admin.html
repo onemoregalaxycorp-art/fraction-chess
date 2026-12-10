@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Fraction Chess — аналитика онлайн-игр</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #14151b; color: #e6e6ea; }
+  header { padding: 10px 18px; background: #1d1f29; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0 10px 0 0; }
+  main { padding: 14px 18px 60px; max-width: 1300px; }
+  section { background: #1b1c24; border: 1px solid #2a2c38; border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  table { border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 3px 8px; border-bottom: 1px solid #2a2c38; text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: #aab; font-weight: 600; cursor: default; }
+  .kpi { display: flex; gap: 12px; flex-wrap: wrap; }
+  .kpi div { background: #23252f; border-radius: 8px; padding: 8px 14px; min-width: 120px; }
+  .kpi b { display: block; font-size: 22px; }
+  .hint { color: #99a; font-size: 12px; }
+  .bar { display: inline-block; height: 9px; background: #5a8; border-radius: 3px; vertical-align: middle; }
+  .hot { background: rgba(220, 80, 60, .35); } .cold { background: rgba(70, 120, 220, .35); }
+  button, select, input { font: inherit; background: #2a2d3a; color: #eee; border: 1px solid #3a3d4c; border-radius: 6px; padding: 4px 10px; }
+  button { cursor: pointer; } button:hover { background: #353849; }
+  a { color: #8cf; cursor: pointer; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+  .board { display: grid; grid-template-columns: repeat(8, 38px); grid-auto-rows: 38px; border: 2px solid #444; width: max-content; }
+  .board div { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; text-align: center; line-height: 1; }
+  .board .l { background: #c9b48a; } .board .d { background: #8a6b45; }
+  .p0 { color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; } .p1 { color: #111; text-shadow: 0 0 3px #fff; }
+  #viewer { display: none; }
+  .log { max-height: 340px; overflow: auto; font-size: 12px; background: #15161c; padding: 6px; border-radius: 6px; min-width: 360px; }
+  .flag { color: #f96; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 Аналитика онлайн-игр</h1>
+  <label>Период: <select id="period"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="3650">всё время</option></select></label>
+  <label>Версия правил: <select id="ver"><option value="">все</option></select></label>
+  <label>Рейтинг игроков: <select id="band"><option value="">все</option><option value="0-1400">до 1400</option><option value="1400-1700">1400–1700</option><option value="1700-9999">от 1700</option></select></label>
+  <button id="reload">Обновить</button>
+  <span id="who" class="hint"></span>
+</header>
+<main>
+  <section id="login" style="display:none">
+    <h2>Вход</h2>
+    <p class="hint">Страница доступна только аккаунтам с правом администратора (поле is_admin в таблице profiles).</p>
+    <p><input id="em" type="email" placeholder="Почта"> <input id="pw" type="password" placeholder="Пароль"> <button id="go">Войти</button> <span id="lmsg" class="hint"></span></p>
+  </section>
+  <div id="dash"></div>
+  <section id="viewer">
+    <h2 id="vTitle">Партия</h2>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <div>
+        <div id="vBoard" class="board"></div>
+        <p><button id="vPrev">◀</button> <input id="vPly" type="range" min="0" value="0" style="width:200px;vertical-align:middle"> <button id="vNext">▶</button> <span id="vPos"></span></p>
+        <p><button id="vAI">🤖 Совпадение с ИИ</button> <span id="vAIres" class="hint"></span></p>
+      </div>
+      <div class="log" id="vLog"></div>
+    </div>
+  </section>
+</main>
+<script>window.FC = {};</script>
+<script src="js/engine.js"></script>
+<script src="js/factions/humans.js"></script>
+<script src="js/factions/orcs.js"></script>
+<script src="js/factions/demons.js"></script>
+<script src="js/factions/undead.js"></script>
+<script src="js/factions/dwarves.js"></script>
+<script src="js/factions/elves.js"></script>
+<script src="js/factions/chthon.js"></script>
+<script src="js/factions/angels.js"></script>
+<script src="js/factions/fishfolk.js"></script>
+<script src="js/factions/gallars.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/ranked-core.js"></script>
+<script src="js/online-config.js"></script>
+<script src="js/account.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), R = FC.Ranked, ON = FC.Online;
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const FN = f => (FC.FACTIONS[f] && FC.FACTIONS[f].name) || f;
+const PN = t => (FC.PIECES[t] && FC.PIECES[t].name) || t;
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '—';
+const REASON = { time: 'время вышло', disconnect: 'отключение', resign: 'сдача' };
+let DATA = null;
+
+async function load() {
+  if (!ON.configured()) { $('dash').innerHTML = '<section>Сервер не настроен: заполните js/online-config.js.</section>'; return; }
+  if (!ON.session) { $('login').style.display = ''; return; }
+  $('login').style.display = 'none';
+  $('who').textContent = ON.session.email + ' · загрузка…';
+  const since = new Date(Date.now() - (+$('period').value) * 864e5).toISOString();
+  const r = await ON.call('admin_stats', { since });
+  if (r.error) { $('who').textContent = ON.session.email; $('dash').innerHTML = `<section>⚠ ${r.error === 'not-admin' ? 'У этого аккаунта нет права администратора.' : 'Ошибка: ' + esc(r.error)}</section>`; return; }
+  DATA = r;
+  $('who').innerHTML = esc(ON.session.email) + ' · <a id="out">выйти</a>';
+  $('out').onclick = () => ON.signOut().then(() => location.reload());
+  const vs = [...new Set(r.matches.map(m => m.rules_v))];
+  const cur = $('ver').value;
+  $('ver').innerHTML = '<option value="">все</option>' + vs.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
+  draw();
+}
+
+function draw() {
+  const P = Object.fromEntries(DATA.players.map(p => [p.id, p]));
+  const ver = $('ver').value, band = $('band').value.split('-').map(Number);
+  const avgR = m => ((m.rating0 ? m.rating0.before : 1500) + (m.rating1 ? m.rating1.before : 1500)) / 2;
+  const all = DATA.matches.filter(m => (!ver || m.rules_v === ver));
+  const fin = all.filter(m => m.status === 'finished' && (band.length < 2 || (avgR(m) >= band[0] && avgR(m) < band[1])));
+  const facs = Object.keys(FC.FACTIONS);
+  // --- общие цифры
+  const days = {};
+  for (const m of all) { const d = m.created_at.slice(0, 10); days[d] = (days[d] || 0) + 1; }
+  const dayRows = Object.entries(days).sort().reverse().slice(0, 30);
+  const maxDay = Math.max(1, ...dayRows.map(d => d[1]));
+  const playersActive = new Set(fin.flatMap(m => [m.p0, m.p1])).size;
+  const firstWins = fin.filter(m => m.result === m.first).length, decisive = fin.filter(m => m.result === 0 || m.result === 1).length;
+  const reasons = {};
+  for (const m of fin) { const k = REASON[m.reason] || 'по правилам (мат, ничья…)'; reasons[k] = (reasons[k] || 0) + 1; }
+  const avgTurns = fin.length ? (fin.reduce((a, m) => a + (m.turn_no || 0), 0) / fin.length / 2).toFixed(1) : '—';
+  let h = `<section><h2>Общее</h2><div class="kpi">
+    <div>Аккаунтов<b>${DATA.accounts == null ? '—' : DATA.accounts}</b></div>
+    <div>Партий за период<b>${all.length}</b><span class="hint">идёт сейчас: ${all.filter(m => m.status === 'active').length}</span></div>
+    <div>Игроков сыграло<b>${playersActive}</b></div>
+    <div>Средняя длина<b>${avgTurns}</b><span class="hint">ходов каждой стороны</span></div>
+    <div>Первый ход побеждает<b>${pct(firstWins, decisive)}</b><span class="hint">из ${decisive} партий с победителем</span></div>
+  </div>
+  <div class="grid2" style="margin-top:10px"><div><h2>Партий по дням</h2><table>${dayRows.map(([d, n]) => `<tr><td>${d}</td><td>${n}</td><td style="text-align:left"><span class="bar" style="width:${Math.round(160 * n / maxDay)}px"></span></td></tr>`).join('')}</table></div>
+  <div><h2>Чем заканчиваются партии</h2><table>${Object.entries(reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${k}</td><td>${n}</td><td>${pct(n, fin.length)}</td></tr>`).join('')}</table></div></div></section>`;
+
+  // --- фракции
+  const fs = {}; for (const f of facs) fs[f] = { g: 0, w: 0, l: 0, d: 0, turns: 0, first: 0, firstW: 0 };
+  const mu = {}; for (const a of facs) { mu[a] = {}; for (const b of facs) mu[a][b] = { g: 0, s: 0 }; }
+  for (const m of fin) for (const s of [0, 1]) {
+    const f = s ? m.f1 : m.f0, o = s ? m.f0 : m.f1, x = fs[f];
+    if (!x) continue;
+    const sc = m.result === -1 ? 0.5 : m.result === s ? 1 : 0;
+    x.g++; x.turns += m.turn_no || 0;
+    if (sc === 1) x.w++; else if (sc === 0) x.l++; else x.d++;
+    if (m.first === s) { x.first++; if (sc === 1) x.firstW++; }
+    if (mu[f][o]) { mu[f][o].g++; mu[f][o].s += sc; }
+  }
+  const wr = x => x.g ? (x.w + x.d / 2) / x.g : null;
+  const rows = facs.filter(f => fs[f].g).sort((a, b) => wr(fs[b]) - wr(fs[a]));
+  const cls = v => v == null ? '' : v > 0.56 ? 'hot' : v < 0.44 ? 'cold' : '';
+  h += `<section><h2>Фракции — процент побед</h2><p class="hint">Ничья = половина победы. Красным — выше 56%, синим — ниже 44% (кандидаты на балансировку). Мало партий — цифры случайны: смотрите на столбец «Партий».</p>
+  <table><tr><th>Фракция</th><th>Партий</th><th>Победы</th><th>Поражения</th><th>Ничьи</th><th>% побед</th><th>% побед, ходя первой</th><th>Средняя длина</th></tr>
+  ${rows.map(f => { const x = fs[f]; return `<tr><td>${esc(FN(f))}</td><td>${x.g}</td><td>${x.w}</td><td>${x.l}</td><td>${x.d}</td><td class="${cls(wr(x))}"><b>${pct(x.w + x.d / 2, x.g)}</b></td><td>${pct(x.firstW, x.first)}</td><td>${(x.turns / x.g / 2).toFixed(1)}</td></tr>`; }).join('') || '<tr><td colspan=8>Нет партий</td></tr>'}</table></section>`;
+  // --- матрица матчапов
+  if (rows.length) h += `<section><h2>Фракция против фракции</h2><p class="hint">Процент побед фракции строки против фракции столбца (в скобках — число партий).</p><div style="overflow:auto"><table><tr><th></th>${rows.map(f => `<th>${esc(FN(f))}</th>`).join('')}</tr>
+  ${rows.map(a => `<tr><td><b>${esc(FN(a))}</b></td>${rows.map(b => { const c = mu[a][b]; return c.g ? `<td class="${a === b ? '' : cls(c.s / c.g)}">${pct(c.s, c.g)} <span class="hint">(${c.g})</span></td>` : '<td class="hint">—</td>'; }).join('')}</tr>`).join('')}</table></div></section>`;
+
+  // --- фигуры и способности (из разбора партий)
+  const pc = {}; // фракция → тип → { used, lost }
+  const ab = {}; // фракция → подпись действия → число
+  for (const m of fin) { const S = m.summary; if (!S) continue; for (const s of [0, 1]) {
+    const f = s ? m.f1 : m.f0; pc[f] = pc[f] || {}; ab[f] = ab[f] || { _g: 0 }; ab[f]._g++;
+    for (const [t, n] of Object.entries(S.used[s] || {})) { pc[f][t] = pc[f][t] || { used: 0, lost: 0 }; pc[f][t].used += n; }
+    for (const [t, n] of Object.entries(S.lost[s] || {})) { pc[f][t] = pc[f][t] || { used: 0, lost: 0 }; pc[f][t].lost += n; }
+    for (const [l, n] of Object.entries(S.acts[s] || {})) ab[f][l] = (ab[f][l] || 0) + n;
+  } }
+  const pf = Object.keys(pc);
+  if (pf.length) {
+    h += `<section><h2>Фигуры и способности — по ходу партий</h2><p class="hint">На одну партию фракции: сколько действий сделала фигура этого типа и сколько таких фигур было потеряно. Фигура, которой почти не ходят, или которая теряется очень часто, — повод посмотреть на её баланс.</p><div class="grid2">`;
+    for (const f of pf) {
+      const g = ab[f]._g;
+      const types = Object.entries(pc[f]).sort((a, b) => b[1].used - a[1].used);
+      const acts = Object.entries(ab[f]).filter(([l]) => l !== '_g' && l !== 'Перемещение' && l !== 'Взятие').sort((a, b) => b[1] - a[1]).slice(0, 8);
+      h += `<div><h2>${esc(FN(f))} <span class="hint">${g} партий</span></h2><table><tr><th>Фигура</th><th>Действий / партия</th><th>Потеряно / партия</th></tr>
+        ${types.map(([t, x]) => `<tr><td>${esc(PN(t))}</td><td>${(x.used / g).toFixed(1)}</td><td>${(x.lost / g).toFixed(2)}</td></tr>`).join('')}</table>
+        ${acts.length ? `<table style="margin-top:6px"><tr><th>Способность</th><th>Раз / партия</th></tr>${acts.map(([l, n]) => `<tr><td>${esc(l)}</td><td>${(n / g).toFixed(2)}</td></tr>`).join('')}</table>` : ''}</div>`;
+    }
+    h += '</div></section>';
+  }
+
+  // --- подозрительное
+  const flagged = all.filter(m => m.flags && m.flags.length);
+  const byP = {};
+  for (const m of fin) for (const s of [0, 1]) {
+    const id = s ? m.p1 : m.p0, o = byP[id] = byP[id] || { g: 0, w: 0, dcWin: 0, quitLoss: 0, gain: 0 };
+    o.g++; if (m.result === s) o.w++;
+    if (m.result === s && m.reason === 'disconnect') o.dcWin++;
+    if (m.result === 1 - s && (m.reason === 'disconnect')) o.quitLoss++;
+    const rr = s ? m.rating1 : m.rating0; if (rr) o.gain += rr.after - rr.before;
+  }
+  const sus = Object.entries(byP).filter(([, o]) => (o.g >= 8 && o.w / o.g >= 0.9) || o.gain >= 300 || (o.g >= 5 && o.quitLoss / o.g >= 0.4))
+    .sort((a, b) => b[1].gain - a[1].gain);
+  const nick = id => P[id] ? esc(P[id].nick) + (P[id].banned ? ' 🚫' : '') : '?';
+  h += `<section><h2>⚠ На проверку</h2><p class="hint">Признаки, а не доказательства. Откройте партию и посмотрите ход игры; «Совпадение с ИИ» показывает, как часто ходы игрока совпадают с лучшими ходами компьютера (очень высокое совпадение во многих партиях — повод присмотреться).</p>
+  <div class="grid2"><div><h2>Игроки</h2><table><tr><th>Ник</th><th>Партий</th><th>% побед</th><th>Рейтинг за период</th><th>Выходил из партий</th><th></th></tr>
+  ${sus.map(([id, o]) => `<tr><td>${nick(id)}</td><td>${o.g}</td><td>${pct(o.w, o.g)}</td><td>${o.gain >= 0 ? '+' : ''}${Math.round(o.gain)}</td><td>${o.quitLoss}</td><td><a data-ban="${id}">${P[id] && P[id].banned ? 'разбанить' : 'забанить'}</a></td></tr>`).join('') || '<tr><td colspan=6>Никого</td></tr>'}</table></div>
+  <div><h2>Партии с пометками</h2><table><tr><th>Дата</th><th>Белые</th><th>Чёрные</th><th>Пометка</th><th></th></tr>
+  ${flagged.slice(0, 100).map(m => `<tr><td>${m.created_at.slice(0, 16).replace('T', ' ')}</td><td>${nick(m.p0)}</td><td>${nick(m.p1)}</td><td class="flag" style="text-align:left">${m.flags.map(f => (f.side === 0 ? '⚪ ' : f.side === 1 ? '⚫ ' : '') + esc(f.text)).join('<br>')}</td><td><a data-view="${m.id}">смотреть</a></td></tr>`).join('') || '<tr><td colspan=5>Нет</td></tr>'}</table></div></div></section>`;
+
+  // --- последние партии
+  h += `<section><h2>Последние партии</h2><table><tr><th>Дата</th><th>Белые</th><th>Чёрные</th><th>Итог</th><th>Ходов</th><th>Версия</th><th></th></tr>
+  ${all.slice(0, 60).map(m => `<tr><td>${m.created_at.slice(0, 16).replace('T', ' ')}</td><td>${nick(m.p0)} <span class="hint">${esc(FN(m.f0))}</span></td><td>${nick(m.p1)} <span class="hint">${esc(FN(m.f1))}</span></td>
+    <td>${m.status === 'active' ? 'идёт' : m.result === -1 ? 'ничья' : (m.result ? '⚫' : '⚪') + ' — ' + esc(REASON[m.reason] || m.reason || '')}</td><td>${Math.floor((m.turn_no || 0) / 2)}</td><td class="hint">${esc(m.rules_v)}</td><td><a data-view="${m.id}">смотреть</a></td></tr>`).join('')}</table></section>`;
+  $('dash').innerHTML = h;
+  document.querySelectorAll('[data-view]').forEach(a => a.onclick = () => viewMatch(a.dataset.view));
+  document.querySelectorAll('[data-ban]').forEach(a => a.onclick = () => {
+    const id = a.dataset.ban, p = P[id], ban = !(p && p.banned);
+    const reason = ban ? prompt('Причина бана (видна игроку):', 'нечестная игра') : null;
+    if (ban && reason == null) return;
+    ON.call('admin_ban', { user: id, banned: ban, reason }).then(r => r.error ? alert(r.error) : load());
+  });
+}
+
+/* ---------- просмотр партии по ходам ---------- */
+let V = null;
+async function viewMatch(id) {
+  const r = await ON.call('admin_match', { id });
+  if (r.error) { alert(r.error); return; }
+  const m = r.match, pl = m.players || [];
+  // позиции до каждого хода
+  const frames = [];
+  const snap = G => G.board.map(row => row.map(p => p ? { t: p.type, o: p.owner } : null));
+  let G;
+  try { G = R.replay(m.f0, m.f1, m.first, m.moves, (G) => frames.push({ b: snap(G), log: G.logs.length })); }
+  catch (e) { alert('Не удалось воспроизвести партию: ' + e.message); return; }
+  frames.push({ b: snap(G), log: G.logs.length });
+  V = { m, frames, logs: G.logs, k: frames.length - 1 };
+  $('viewer').style.display = '';
+  $('vTitle').innerHTML = `⚪ ${esc(pl[0] && pl[0].nick)} (${esc(FN(m.f0))}) — ⚫ ${esc(pl[1] && pl[1].nick)} (${esc(FN(m.f1))}) · ${m.status === 'active' ? 'идёт' : esc(REASON[m.reason] || m.reason || '')}`;
+  $('vPly').max = frames.length - 1; $('vPly').value = V.k;
+  $('vAIres').textContent = '';
+  showFrame();
+  $('viewer').scrollIntoView({ behavior: 'smooth' });
+}
+function showFrame() {
+  const f = V.frames[V.k], m = V.m;
+  let h = '';
+  for (let y = 7; y >= 0; y--) for (let x = 0; x < 8; x++) {
+    const p = f.b[y][x], c = (x + y) % 2 ? 'l' : 'd';
+    h += `<div class="${c}">${p ? `<span class="p${p.o}" title="${esc(PN(p.t))}">${esc(PN(p.t).slice(0, 4))}</span>` : ''}</div>`;
+  }
+  $('vBoard').innerHTML = h;
+  const mv = m.moves[V.k - 1];
+  $('vPos').textContent = `ход ${V.k} из ${V.frames.length - 1}` + (mv ? ` · ${mv.s ? '⚫' : '⚪'} думал ${(mv.ms / 1000).toFixed(1)} с` : '');
+  const upto = f.log;
+  $('vLog').innerHTML = V.logs.slice(0, upto).map(esc).reverse().join('<br>');
+}
+$('vPly').oninput = () => { V.k = +$('vPly').value; showFrame(); };
+$('vPrev').onclick = () => { if (V && V.k > 0) { V.k--; $('vPly').value = V.k; showFrame(); } };
+$('vNext').onclick = () => { if (V && V.k < V.frames.length - 1) { V.k++; $('vPly').value = V.k; showFrame(); } };
+// совпадение с ИИ: доля ходов игрока, совпавших с лучшим и с одним из трёх лучших по быстрой оценке ИИ
+$('vAI').onclick = async () => {
+  if (!V) return;
+  const m = V.m, res = [{ n: 0, top1: 0, top3: 0 }, { n: 0, top1: 0, top3: 0 }];
+  $('vAIres').textContent = '⏳ считаю…';
+  await new Promise(r => setTimeout(r, 30));
+  R.replay(m.f0, m.f1, m.first, m.moves, (G, mv) => {
+    if (mv.t !== 'act' || G.nextPending()) return;
+    const rk = FC.AI.rank(G, mv.s);
+    if (rk.length < 3) return;                     // вынужденные ходы не считаем
+    const i = rk.findIndex(x => R.actSig(x.a) === mv.sig);
+    const o = res[mv.s]; o.n++; if (i === 0) o.top1++; if (i >= 0 && i < 3) o.top3++;
+  });
+  $('vAIres').innerHTML = [0, 1].map(s => `${s ? '⚫' : '⚪'} лучший ход ИИ: <b>${pct(res[s].top1, res[s].n)}</b>, один из трёх лучших: <b>${pct(res[s].top3, res[s].n)}</b> (${res[s].n} ходов)`).join('<br>');
+};
+
+$('go').onclick = () => { $('lmsg').textContent = '⏳'; ON.signIn($('em').value.trim(), $('pw').value).then(load).catch(e => $('lmsg').textContent = '⚠ ' + e.message); };
+$('reload').onclick = load; $('period').onchange = load;
+$('ver').onchange = () => DATA && draw(); $('band').onchange = () => DATA && draw();
+load();
+</script>
+</body>
+</html>

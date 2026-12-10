@@ -15,7 +15,7 @@
     'Нежить: на доске не больше 12 Скелетов — при попытке призвать больше вверху появится предупреждение.',
     'После гибели Короля демонов следующий ход Демонов уходит на жертвоприношение (2-е нажатие на Призывателя). Нет жертвы — поражение.',
     'У каждой фигуры Демонов свой похищенный ход (🎭 на фигуре).',
-    'Орк-воин, Вождь, Хоп-гоблин и Шаман едят две фигуры подряд, если те стоят вплотную друг к другу; у Гоблина, Плута и Всадника этого нет. Вторым взятием можно бить и вражеского лидера — это шах и мат. Дальность Орка-воина — 7 клеток. Всадник ходит как конь плюс «3 вперёд + 1 вбок». «Двойной прорыв» через промежуток (2-е нажатие) — у Орка-воина, Вождя орды и Гоблина-плута. Гоблин-плут ходит как слон, прыгает только через своих и после взятия шагает ещё на 1 клетку.',
+    'Орки бьют как в шашках: перепрыгивают врага на свободную клетку сразу за ним и могут прыгнуть ещё раз — не больше 2 взятий подряд (по желанию). Вторую фигуру — только прыжком; вторым прыжком можно бить и вражеского лидера — это шах и мат. Если первого врага перепрыгнуть нельзя (за ним занято или край доски) — его бьют как в обычных шахматах. Гоблин бьёт только прямо вперёд, Шаман — соседей, Орк-воин — по прямой до 7 клеток, Вождь — как ферзь, Гоблин-плут — по диагонали и за ход может перепрыгнуть одну свою фигуру. 2-е нажатие Вождя и Орка-воина — «Двойное взятие»: два врага вплотную друг за другом по линии хода. Всадник ходит как конь плюс «3 вперёд + 1 вбок» и бьёт как конь.',
     'Перезарядка дальней атаки: после выстрела следующий свой ход без дальней атаки.',
     'Пешка, оказавшаяся на дальнем краю доски любым способом (своим ходом, сдвигом линии, рокировкой, притягиванием, появившись там), сразу превращается.',
     'Проклятие Пожирателя душ держится до конца следующего хода Нежити.',
@@ -37,6 +37,8 @@
     if ($('unlockBtn')) $('unlockBtn').onclick = unlockMenu;
     if ($('openAllBtn')) $('openAllBtn').onclick = unlockAll;
     if ($('onlineBtn')) $('onlineBtn').onclick = () => onlineMenu();
+    if ($('rankedBtn')) $('rankedBtn').onclick = () => rankedMenu();
+    rkLoadProfile();
     { const m = /[?&]room=([A-Za-z0-9]+)/.exec(location.search); if (m) setTimeout(() => onlineMenu(m[1]), 0); }   // ссылка-приглашение
     if ($('tutorBtn')) $('tutorBtn').onclick = () => { tutorMode = true; gameAI = SET.tutorLevel || '1'; unlockTarget = null; $('ai0').checked = false; $('ai1').checked = true; startGame(); };
     if ($('tutorHead')) $('tutorHead').onclick = () => {
@@ -44,7 +46,9 @@
       $('tutorMin').textContent = t.classList.contains('min') ? '+' : '–';
       $('tutorLog').scrollTop = $('tutorLog').scrollHeight;
     };
-    $('newGame').onclick = () => { closeMenu(); modal('Начать новую игру?', [{ label: 'Да', fn: toSetup }, { label: 'Отмена' }]); };
+    $('newGame').onclick = () => { closeMenu(); modal(rk && rk.row && rk.row.status === 'active'
+      ? '<h2>Выйти из рейтинговой партии?</h2><p>Партия продолжится без вас: если не вернуться (кнопка «Рейтинговая игра»), через 1–2 минуты засчитается поражение. Лучше сдаться — кнопка 🏳 над доской.</p>'
+      : 'Начать новую игру?', [{ label: 'Да', fn: toSetup }, { label: 'Отмена' }]); };
     $('rulesBtn').onclick = () => { closeMenu(); modal('<b>Правила прототипа</b><ul>' + ASSUMPTIONS.map(a => `<li>${a}</li>`).join('') + '</ul>', [{ label: 'Понятно' }]); };
     $('undoBtn').onclick = undo;
     $('redoBtn').onclick = redo;
@@ -107,10 +111,12 @@
   const UNLOCK_AI = { elves: 'dumb', orcs: 'dumb', demons: 'dumb', undead: '1', dwarves: '1', chthon: '1', angels: '1', fishfolk: '1', gallars: '1' };
   let opened = (() => { try { return JSON.parse(store.get('fc.open') || 'null'); } catch (e) { return null; } })() || START_OPEN.slice();
   let unlockTarget = null, forceFac = null;
-  const isOpen = f => !!SET.allOpen || opened.includes(f);
+  const isDev = f => !!(FC.FACTIONS[f] && FC.FACTIONS[f].dev);      // фракция только для разработки (папка dev/, в сборки не попадает)
+  const isOpen = f => isDev(f) || !!SET.allOpen || opened.includes(f);
   function unlockFaction(f) {
     if (!opened.includes(f)) { opened.push(f); store.set('fc.open', JSON.stringify(opened)); }
     refreshLocks();
+    if (FC.Profile) FC.Profile.sync();
   }
   // открыть все фракции сразу (без боёв за открытие)
   function unlockAll() {
@@ -128,7 +134,7 @@
     }
   }
   function unlockMenu() {
-    const ids = Object.keys(FC.FACTIONS), me = isOpen($('f0').value) ? $('f0').value : START_OPEN[0];
+    const ids = Object.keys(FC.FACTIONS).filter(f => !isDev(f)), me = isOpen($('f0').value) && !isDev($('f0').value) ? $('f0').value : START_OPEN[0];
     const rows = ids.map(f => `<div class="ul-row"><b style="color:${FC.FACTIONS[f].color}">${FC.FACTIONS[f].name}</b> — ${isOpen(f) ? '✅ открыта' : '🔒 ' + AI_NAME[UNLOCK_AI[f] || '1']}</div>`).join('');
     const locked = ids.filter(f => !isOpen(f));
     modal(`<h2>🔓 Открытие фракций</h2><p>Победите фракцию — и сможете играть за неё. Вы играете белыми за «${FC.FACTIONS[me].name}» (фракция Игрока 1 на экране выбора).</p>${rows}` +
@@ -374,9 +380,17 @@
     const other = tutorMode ? TUTOR_SIDE : net ? 1 - net.side : vsBot ? (ai[1] ? 1 : 0) : 1;
     const w = tutorMode || vsBot ? [0.4, 0.6] : [0.5, 0.5];
     FC.React.start(G, { talk: talkOn, sides: [true, true], place: other === 1 ? ['left', 'right'] : ['right', 'left'], weight: other === 1 ? w : [w[1], w[0]] });
+    // профиль и достижения (js/profile.js): партии, где есть «я»; вдвоём на одном устройстве и компьютер против компьютера — не считаются
+    if (FC.Profile) FC.Profile.begin(G, {
+      mode: net ? (net.ranked ? 'ranked' : 'online') : tutorMode ? 'tutor' : vsBot ? 'ai' : 'local',
+      me: net ? net.side : tutorMode ? 1 - TUTOR_SIDE : vsBot ? (ai[1] ? 0 : 1) : null,
+      aiLevel: gameAI || SET.aiDepth, unlock: unlockTarget });
   }
 
   function toSetup() {
+    const wasRanked = !!(net && net.ranked);
+    rkStop();
+    if (wasRanked) net = null;
     if (FC.Net) { if (net) FC.Net.send({ t: 'bye' }); setTimeout(() => { if (!net && !onlineRole) FC.Net.stop(); }, 300); }
     net = null; onlineRole = null; netQueue.length = 0;
     if (FC.Talk) FC.Talk.skip();
@@ -386,7 +400,7 @@
 
   // online: { f0, f1, first, side } — сетевая партия (side — за какую сторону играет это устройство)
   function startGame(online) {
-    net = online ? { side: online.side } : null;
+    net = online ? { side: online.side, ranked: online.ranked || null } : null;
     if (!online) FC.Net && FC.Net.stop();
     const ff = online ? [online.f0, online.f1] : forceFac || [$('f0').value, $('f1').value];
     forceFac = null; botMoves = 0;
@@ -445,7 +459,8 @@
   const onCellOf = (a, x, y) => (a.x === x && a.y === y) || !!(a.alt && a.alt.some(c => c[0] === x && c[1] === y));
   const cellsOf = a => [[a.x, a.y]].concat(a.alt || []);
   function select(x, y, mode) {
-    const p = G.at(x, y);
+    const p = G.uiAt ? G.uiAt(x, y) : G.at(x, y);
+    if (G.onSeen) G.onSeen(x, y);
     sel = { x, y, mode, own: G.canAct(p, G.turn) };
     specialHint = 0;
     if (sel.own) {
@@ -456,7 +471,7 @@
         // особые действия видны и кликабельны уже при 1-м нажатии (тусклыми маркерами)
         const sp = G.legalActionsFor(x, y, 'special');
         // по 1-му нажатию — только ходы: выстрелы и сдвиги линий видны лишь по 2-му нажатию на фигуру
-        ctx.ghost = sp.acts.filter(a => !a.line && a.kind !== 'ranged');
+        ctx.ghost = sp.acts.filter(a => !a.line && a.kind !== 'ranged' && !a.noGhost);   // noGhost — только по 2-му нажатию
         specialHint = ctx.ghost.length;
         for (const w of (sp.warns || [])) if (!warns.includes(w)) warns.push(w);
       }
@@ -501,7 +516,7 @@
       }
       if (acts.length || ghost.length) { chooseAction(acts.concat(ghost)); return; }
     }
-    const p = G.at(x, y);
+    const p = G.uiAt ? G.uiAt(x, y) : G.at(x, y);
     if (p && G.canAct(p, G.turn) && !ai[G.turn]) {
       // 1-е нажатие — выбрать (фигура приподнимается), 2-е — способности (если есть), 3-е — снять выбор
       const same = sel && sel.x === x && sel.y === y;
@@ -711,14 +726,14 @@
       if (G.turn !== net.side || G.nextPending()) return;
       const m = netRef(a);
       if (!m) { toast('Ход не удалось передать сопернику'); return; }
-      if (!FC.Net.send(m)) { toast('Нет связи с соперником — ход не сделан'); return; }
+      if (net.ranked ? !rkSend(m) : !FC.Net.send(m)) { toast('Нет связи с соперником — ход не сделан'); return; }
     }
     setAnim(a); record(a); if (FC.React) FC.React.action(G, a); G.doAction(a); sel = null; ctx = null; afterAction();
   }
   // выбор в ожидании (клетка призыва, вариант из списка): применить у себя и сообщить сопернику
   function resolveLocal(pend, i) {
     const list = pend.kind === 'cells' ? pend.cells : pend.options;
-    if (net) { if (pend.owner !== net.side) return; FC.Net.send({ t: 'pend', i, h: syncKey() }); }
+    if (net) { if (pend.owner !== net.side) return; const mm = { t: 'pend', i, h: syncKey() }; if (net.ranked) rkSend(mm); else FC.Net.send(mm); }
     if (FC.Sfx) FC.Sfx.pending(pend, G.players[pend.owner].faction);
     G.resolvePending(list[i]); afterAction();
   }
@@ -746,6 +761,7 @@
     return same[m.n] || same[0] || null;
   }
   function netDesync() {
+    if (net && net.ranked && rk) { const id = rk.id; ON().call('state', { id }).then(r => { if (r.match && rk && rk.id === id) rankedResync(r.match); }); return; }
     busy = true;
     modal('<h2>Партия рассинхронизировалась</h2><p>Позиции на устройствах разошлись (возможно, у одного из игроков старая версия игры — обновите страницу). Начните новую онлайн-игру.</p>',
       [{ label: 'В меню', fn: () => { FC.Net.stop(); net = null; toSetup(); } }], true);
@@ -781,6 +797,7 @@
     }
     if (m.t === 'bye') { if (net && G) netLost(true); return; }
     if (!net || !G) return;
+    if (m.t === 'chat') { if (FC.Chat) FC.Chat.receive(m); return; }     // чат реплик (js/chat.js)
     if (m.t === 'act' || m.t === 'pend') {
       if (busy) { netQueue.push(m); return; }           // ещё летит монетка — применим, когда закончится
       applyRemote(m);
@@ -812,10 +829,241 @@
       [{ label: 'В меню', fn: toSetup }, { label: 'Доиграть здесь' }], true);
   }
 
+  /* ---------- рейтинговая игра: аккаунт, подбор соперника, часы, «Сдаться» (сервер — Supabase, см. supabase/) ----------
+     Ход сначала делается у себя (как в игре с другом) и отправляется на сервер; сервер проверяет его тем же движком.
+     Ходы соперника приходят живыми обновлениями партии; раз в 10 с — сигнал «я на связи» и сверка с сервером. */
+  let rk = null;            // { id, side, n — ходов сервера уже в партии, mine — свои ходы, ещё не подтверждённые, row, off — сдвиг часов сервера }
+  let rkSearch = null, rkProfile = null;
+  const ON = () => FC.Online;
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const RK_ERR = {
+    net: 'Нет связи с сервером', auth: 'Войдите в аккаунт ещё раз', offline: 'Сервер рейтинговой игры не настроен',
+    version: 'У вас старая версия игры — обновите страницу (Ctrl+F5)', banned: 'Аккаунт заблокирован', faction: 'Неизвестная фракция',
+    'nick-taken': 'Этот ник уже занят', 'nick-bad': 'Ник: 3–20 букв, цифр, «_», «-» или пробелов', server: 'Ошибка сервера', 'no-profile': 'Сначала выберите ник'
+  };
+  const rkErr = r => RK_ERR[r.error] || ('Ошибка: ' + r.error) + (r.reason ? ` (${r.reason})` : '');
+  function rkAcctLine() {
+    const el = $('acctLine'); if (!el) return;
+    if (!ON() || !ON().configured()) { el.innerHTML = ''; return; }
+    if (!ON().session) { el.innerHTML = `<a href="#" id="acctIn">Войти или создать аккаунт</a> — для рейтинговой игры`; $('acctIn').onclick = e => { e.preventDefault(); accountModal(rkAcctLine); }; return; }
+    const p = rkProfile;
+    el.innerHTML = p ? `👤 <b>${esc(p.nick)}</b> · рейтинг <b>${Math.round(p.rating)}</b>${p.rd > 150 ? '?' : ''} · ${p.wins}–${p.losses}–${p.draws} · <a href="#" id="acctTop">Лучшие</a> · <a href="#" id="acctOut">Выйти</a>`
+      : `👤 ${esc(ON().session.email || '')} · <a href="#" id="acctOut">Выйти</a>`;
+    $('acctOut').onclick = e => { e.preventDefault(); ON().signOut().then(() => { rkProfile = null; rkAcctLine(); }); };
+    if ($('acctTop')) $('acctTop').onclick = e => { e.preventDefault(); rkTop(); };
+  }
+  function rkLoadProfile() {
+    if (!ON() || !ON().configured() || !ON().session) { rkAcctLine(); return Promise.resolve(null); }
+    return ON().call('me').then(r => { if (!r.error) rkProfile = r.profile; rkAcctLine(); return r; });
+  }
+  function accountModal(then) {
+    modal(`<h2>Аккаунт</h2><p>Аккаунт нужен для рейтинговой игры: в нём хранятся ваш рейтинг и статистика.</p>
+      <p><input id="acEmail" type="email" placeholder="Почта" autocomplete="email" style="width:100%"></p>
+      <p><input id="acPass" type="password" placeholder="Пароль (не короче 6 символов)" autocomplete="current-password" style="width:100%"></p>
+      <p id="acMsg" class="hint"></p>`,
+    [{ label: 'Войти', cls: 'k-special', keep: true, fn: () => go('in') }, { label: 'Создать аккаунт', keep: true, fn: () => go('up') },
+     { label: 'Забыли пароль?', keep: true, fn: () => go('rec') }, { label: 'Отмена' }], true);
+    function go(kind) {
+      const email = $('acEmail').value.trim(), pass = $('acPass').value, msg = $('acMsg');
+      if (!email) { msg.textContent = 'Введите почту'; return; }
+      msg.textContent = '⏳ …';
+      const p = kind === 'in' ? ON().signIn(email, pass) : kind === 'up' ? ON().signUp(email, pass) : ON().recover(email);
+      p.then(r => {
+        if (kind === 'rec') { msg.textContent = 'Письмо для смены пароля отправлено на ' + email; return; }
+        if (r && r.confirm) { msg.textContent = 'Аккаунт создан. Откройте письмо, подтвердите почту и нажмите «Войти».'; return; }
+        $('modal').classList.add('hidden');
+        rkLoadProfile().then(() => { if (then) then(); });
+      }).catch(e => { msg.textContent = '⚠ ' + e.message; });
+    }
+  }
+  function nickModal(then) {
+    modal(`<h2>Ваш ник</h2><p>Его увидят соперники и таблица лучших.</p><p><input id="acNick" maxlength="20" placeholder="Ник" style="width:100%" value="${esc(rkProfile ? rkProfile.nick : '')}"></p><p id="acMsg" class="hint"></p>`,
+      [{ label: 'Сохранить', cls: 'k-special', keep: true, fn: () => {
+        $('acMsg').textContent = '⏳ …';
+        ON().call('nick', { nick: $('acNick').value }).then(r => {
+          if (r.error) { $('acMsg').textContent = '⚠ ' + rkErr(r); return; }
+          rkProfile = r.profile; rkAcctLine(); $('modal').classList.add('hidden'); if (then) then();
+        });
+      } }, { label: 'Отмена' }], true);
+  }
+  function rkTop() {
+    ON().call('top').then(r => {
+      if (r.error) { toast(rkErr(r)); return; }
+      const rows = r.top.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.nick)}</td><td><b>${Math.round(p.rating)}</b></td><td>${p.wins}–${p.losses}–${p.draws}</td></tr>`).join('');
+      modal(`<h2>🏆 Лучшие игроки</h2><table style="width:100%;text-align:left"><tr><th>#</th><th>Ник</th><th>Рейтинг</th><th>П–П–Н</th></tr>${rows || '<tr><td colspan=4>Пока никто не сыграл</td></tr>'}</table>`, [{ label: 'Закрыть' }]);
+    });
+  }
+  function rankedMenu() {
+    if (!ON() || !ON().configured()) { modal('<h2>Рейтинговая игра</h2><p>Сервер рейтинговой игры ещё не подключён.</p>', [{ label: 'Закрыть' }]); return; }
+    if (!ON().session) { accountModal(rankedMenu); return; }
+    toast('Связь с сервером…', '⏳');
+    rkLoadProfile().then(r => {
+      if (!r || r.error) { toast(rkErr(r || { error: 'net' })); return; }
+      if (!r.profile) { nickModal(rankedMenu); return; }
+      if (r.active) { ON().call('state', { id: r.active }).then(s => s.match ? rankedStart(s.match) : toast(rkErr(s))); return; }
+      rankedQueue();
+    });
+  }
+  function rankedQueue() {
+    const fac = $('f0').value, F = FC.FACTIONS[fac];
+    if (isDev(fac)) { toast('Эта фракция недоступна в рейтинговой игре — выберите другую'); return; }
+    rkSearch = { t0: Date.now() };
+    modal(`<h2>⚔ Поиск соперника</h2><p>Ваша фракция: <b>${esc(F.name)}</b> · рейтинг <b>${Math.round(rkProfile.rating)}</b></p>
+      <p id="rkWait">⏳ Ищем соперника вашего уровня…</p>
+      <p class="hint">По 20 минут на партию каждому. Если отключиться, поражение засчитывается через 1 минуту (в первых 5 ходах) или через 2 минуты. Сдаться — кнопка 🏳 над доской.</p>`,
+      [{ label: 'Отмена', fn: rankedCancel }], true);
+    const tick = setInterval(() => {
+      if (!rkSearch) { clearInterval(tick); return; }
+      const s = Math.floor((Date.now() - rkSearch.t0) / 1000), w = $('rkWait');
+      if (w) w.textContent = `⏳ Ищем соперника… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` + (s >= 60 ? ' (ищем среди всех рейтингов)' : '');
+    }, 1000);
+    const handle = r => {
+      if (!rkSearch) return;
+      if (r.error) { rkSearch = null; modal(`<h2>Поиск остановлен</h2><p>${esc(rkErr(r))}</p>`, [{ label: 'Закрыть' }]); return; }
+      if (r.match) { rkSearch = null; $('modal').classList.add('hidden'); rankedStart(r.match); return; }
+      setTimeout(() => { if (rkSearch) ON().call('poll').then(handle); }, 2000);
+    };
+    ON().call('queue', { faction: fac, rules_v: FC.RULES_V }).then(handle);
+  }
+  function rankedCancel() {
+    rkSearch = null;
+    ON().call('leave').then(r => { if (r.match && r.match.status === 'active') { toast('Соперник нашёлся в последний момент — партия начинается', '⚔'); rankedStart(r.match); } });
+  }
+  const seedOf = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+  function rankedStart(row) {
+    const side = row.p0 === ON().uid ? 0 : 1;
+    rkStop();
+    rk = { id: row.id, side, n: 0, mine: [], row, off: row.now ? Date.parse(row.now) - Date.now() : 0, chain: Promise.resolve() };
+    startGame({ f0: row.f0, f1: row.f1, first: row.first, side, ranked: row.id, names: [seedOf(row.id), seedOf(row.id + 'b')] });
+    // продолжение прерванной партии: применить уже сделанные ходы
+    if (row.moves.length) {
+      for (const m of row.moves) { const err = FC.Ranked.apply(G, m, m.s, true); if (err) { rankedResync(row); break; } }
+      rk.n = row.moves.length; sel = null; ctx = null; render();
+    }
+    rk.unwatch = ON().watch(row.id, rkRow);
+    rk.beat = setInterval(rkBeat, 10000);
+    rk.clockT = setInterval(rkClock, 250);
+    rkClock();
+    if (row.status !== 'active') rkRow(row);
+  }
+  function rkStop() {
+    if (!rk) return;
+    if (rk.unwatch) rk.unwatch();
+    clearInterval(rk.beat); clearInterval(rk.clockT);
+    const bar = $('rkBar'); if (bar) bar.remove();
+    rk = null;
+  }
+  function rkBeat() {
+    if (!rk) return;
+    const id = rk.id;
+    ON().call('state', { id, since: rk.n + rk.mine.length }).then(r => {
+      if (!rk || rk.id !== id) return;
+      if (r.same) { Object.assign(rk.row, { clock0: r.clock0, clock1: r.clock1, turn_since: r.turn_since, actor: r.actor }); if (r.now) rk.off = Date.parse(r.now) - Date.now(); return; }
+      if (r.match) rkRow(r.match);
+    });
+  }
+  // новая версия партии с сервера (живое обновление, ответ на ход или сверка)
+  function rkRow(row) {
+    if (!rk || row.id !== rk.id) return;
+    if (row.now) rk.off = Date.parse(row.now) - Date.now();
+    rk.row = Object.assign({}, rk.row, row, { players: row.players || rk.row.players });
+    const moves = row.moves || [];
+    if (moves.length < rk.n) return;                          // устаревшее обновление
+    for (let k = rk.n; k < moves.length; k++) {
+      const m = moves[k];
+      if (m.s === rk.side) {
+        if (!rk.mine.length) { rankedResync(row); return; }   // свой ход, которого нет у себя (другое устройство?) — сверить всё
+        rk.mine.shift();
+      } else if (G && G.winner == null) {
+        if (busy) netQueue.push(m); else applyRemote(m);
+        if (!rk) return;
+      }
+      rk.n = k + 1;
+    }
+    if (row.status === 'finished') rkFinished(rk.row);
+    rkClock();
+  }
+  function rkSend(m) {
+    if (!rk) return false;
+    rk.mine.push(m);
+    const id = rk.id, plies = rk.n + rk.mine.length - 1;
+    rk.chain = rk.chain.then(() => ON().call('move', { id, plies, m }).then(r => {
+      if (!rk || rk.id !== id) return;
+      if (r.error === 'net') { toast('Нет связи с сервером — ход отправится заново'); rk.mine.pop(); return ON().call('state', { id }).then(s => s.match && rankedResync(s.match)); }
+      if (r.error) { toast('Сервер не принял ход (' + r.error + ') — позиция сверена с сервером'); if (r.match) rankedResync(r.match); return; }
+      if (r.match) rkRow(r.match);
+    }));
+    return true;
+  }
+  // позиция разошлась с сервером — перестроить партию по ходам сервера
+  function rankedResync(row) {
+    if (!rk) return;
+    const keep = G && G._stat;
+    try { G = FC.Ranked.replay(row.f0, row.f1, row.first, row.moves); }
+    catch (e) { netDesync(); return; }
+    G._stat = keep;
+    if (FC.gallarName) G.players.forEach((pl, i) => { if (pl.kingName) pl.kingName = FC.gallarName(seedOf(row.id + (i ? 'b' : ''))); });
+    rk.n = row.moves.length; rk.mine = []; rk.row = Object.assign({}, rk.row, row, { players: row.players || rk.row.players });
+    netQueue.length = 0; busy = false; sel = null; ctx = null;
+    $('modal').classList.add('hidden');
+    render();
+    if (row.status === 'finished') { rkFinished(rk.row); return; }
+    const pend = G.nextPending();
+    if (pend && pend.owner === rk.side && pend.kind === 'options') modal(pend.text, pend.options.map((o, i) => ({ label: o.label, fn: () => resolveLocal(pend, i) })), true);
+  }
+  function rkFinished(row) {
+    if (!rk || rk.done === row.id + ':' + !!row.rating0) return;
+    const first = !rk.done;
+    rk.done = row.id + ':' + !!row.rating0;
+    const loser = row.result === -1 ? null : 1 - row.result;
+    if (first && G && G.winner == null) {
+      G.winner = row.result;
+      const me = loser === rk.side;
+      const T = { time: me ? 'У вас вышло время' : 'У соперника вышло время', disconnect: me ? 'Вы отключились от партии' : 'Соперник отключился от партии',
+        resign: me ? 'Вы сдались' : 'Соперник сдался' };
+      G.winReason = loser != null && T[row.reason] || row.reason || '';
+      G.log(`★ ${G.winReason}`);
+      render(); gameOver();
+    }
+    const rr = rk.side ? row.rating1 : row.rating0;
+    if (rr) {
+      const d = Math.round(rr.after) - Math.round(rr.before);
+      toast(`Рейтинг: ${Math.round(rr.before)} → ${Math.round(rr.after)} (${d >= 0 ? '+' : ''}${d})`, d >= 0 ? '📈' : '📉');
+      rkLoadProfile();
+      clearInterval(rk.beat); clearInterval(rk.clockT); if (rk.unwatch) rk.unwatch(); rk.unwatch = null;
+    }
+    rkClock();
+  }
+  const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function rkClock() {
+    if (!rk || !G) return;
+    let bar = $('rkBar');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'rkBar';
+      bar.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:60;display:flex;gap:10px;align-items:center;padding:5px 10px;border-radius:10px;background:rgba(15,15,25,.85);color:#eee;font:14px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.5)';
+      document.body.appendChild(bar);
+    }
+    const r = rk.row, now = Date.now() + rk.off, live = r.status === 'active';
+    const left = s => { const c = s ? r.clock1 : r.clock0; return live && r.actor === s ? c - Math.max(0, now - Date.parse(r.turn_since)) : c; };
+    const pl = r.players || [];
+    const one = s => {
+      const ms = left(s), act = live && r.actor === s, p = pl[s] || {};
+      return `<span style="padding:2px 8px;border-radius:6px;${act ? 'background:#3b6;color:#000;' : ''}${ms < 60000 && live ? 'color:' + (act ? '#600' : '#f66') + ';' : ''}">${s ? '⚫' : '⚪'} ${esc(p.nick || '…')} <small>${p.rating ? Math.round(p.rating) : ''}</small> <b style="font-variant-numeric:tabular-nums">${mmss(ms)}</b>${s === rk.side ? ' <small>(вы)</small>' : ''}</span>`;
+    };
+    bar.innerHTML = one(0) + one(1) + (live ? '<button id="rkResign" title="Сдаться" style="padding:2px 8px">🏳 Сдаться</button>' : '<button id="rkClose" style="padding:2px 8px">✕</button>');
+    if ($('rkResign')) $('rkResign').onclick = rkResign;
+    if ($('rkClose')) $('rkClose').onclick = () => bar.remove();
+  }
+  function rkResign() {
+    if (!rk) return;
+    const id = rk.id;
+    modal('<h2>Сдаться?</h2><p>Партия закончится вашим поражением.</p>', [{ label: '🏳 Сдаться', cls: 'k-special', fn: () => ON().call('resign', { id }).then(r => { if (r.match) rkRow(r.match); else if (r.error) toast(rkErr(r)); }) }, { label: 'Играть дальше' }]);
+  }
+
   /* ---------- экран «Онлайн-игра»: создать комнату или войти по коду ---------- */
   const NET_V = 4;                                           // версия протокола: у обоих игроков должна совпадать
   let onlineRole = null, onlinePick = null;
-  const facOptions = sel0 => Object.keys(FC.FACTIONS).map(id => `<option value="${id}"${id === sel0 ? ' selected' : ''}${isOpen(id) ? '' : ' disabled'}>${isOpen(id) ? '' : '🔒 '}${FC.FACTIONS[id].name}</option>`).join('');
+  const facOptions = sel0 => Object.keys(FC.FACTIONS).filter(id => !isDev(id)).map(id => `<option value="${id}"${id === sel0 ? ' selected' : ''}${isOpen(id) ? '' : ' disabled'}>${isOpen(id) ? '' : '🔒 '}${FC.FACTIONS[id].name}</option>`).join('');
   function onlineMenu(code) {
     if (!FC.Net || !window.WebSocket) { modal('Сетевая игра недоступна в этом браузере.',[{ label: 'Закрыть' }]); return; }
     code = FC.Net.norm(code);
@@ -1008,6 +1256,7 @@
   }
   function gameOver() {
     const w = G.winner;
+    if (FC.Profile) FC.Profile.finish(G);
     // звук конца партии: у себя — победа или поражение; два человека за одним экраном — всегда фанфара победителю
     if (FC.Sfx && !gameOver.talked) {
       const me = net ? net.side : ai[0] && !ai[1] ? 1 : !ai[0] && ai[1] ? 0 : null;
@@ -1088,7 +1337,7 @@
     if (threatCache.key !== key) threatCache = { key, val: [G.leaderThreatened(0), G.leaderThreatened(1)] };
     return threatCache.val;
   }
-  function render() { renderBoard(); renderPad(); renderBanner(); renderPlayers(); renderInfo(); renderLog(); $('undoBtn').disabled = !!net || !G.history.length; $('redoBtn').disabled = !!net || !G.future.length; if (FC.UI.onRender) FC.UI.onRender(G, ai); }
+  function render() { renderBoard(); renderPad(); renderBanner(); renderPlayers(); renderInfo(); renderLog(); $('undoBtn').disabled = !!net || !G.history.length; $('redoBtn').disabled = !!net || !G.future.length; if (FC.Chat) FC.Chat.sync(G, net); if (FC.UI.onRender) FC.UI.onRender(G, ai); }
 
   const KIND_ORDER = ['convert', 'revive', 'summon', 'ranged', 'capture', 'special', 'move', 'zone'];
   const IS3D = FC.VIEW === '3d';
@@ -1110,6 +1359,7 @@
     // Рыболюди: какая устрица настоящая — видит только тот, кто за них играет
     if ((p.type === 'oyster_ill' || (p.type === 'oyster' && G && FC.oysterSecret && FC.oysterSecret(G, p.owner))) && secretVisible(p.owner))
       r.push(p.type === 'oyster' ? ['★', 'Настоящая Великая устрица (соперник не знает какая)'] : (p.canTake ? ['👻⚔', 'Иллюзия, которая может брать фигуры (соперник не знает, что это иллюзия)'] : ['👻', 'Иллюзия, фигуры не берёт (соперник не знает, что это иллюзия)']));
+    if (FC.Glitch && FC.Glitch.status && G) r.push(...FC.Glitch.status(G, p));   // dev-фракция
     return r;
   }
   FC.statusIcons = p => statusIcons(p);
@@ -1158,6 +1408,7 @@
   }
   function pieceHTML(p, def, extraCls, flat, sty) {
     sty = sty || '';
+    if (FC.Glitch) extraCls = (extraCls || '') + FC.Glitch.cls2d(G, p, def);
     const F = FC.FACTIONS[def.faction];
     let st = '';
     if (p.cooldown > 0) st += '<i title="Перезарядка">⏳</i>';
@@ -1286,6 +1537,7 @@
       }
       const UM = underMap();
       for (const k in UM) for (const up of UM[k]) { const [x, y] = k.split(',').map(Number); cells.push({ x, y, p: up, def: G.def(up), sub: true, threatened: false }); }
+      if (FC.Glitch) FC.Glitch.cells3d(G, cells, map, hlFor, LM);
       if (FC.GL) FC.GL.render({ cells, sel, mover, shot, turn: G.turn, game: G });
       renderMini(map, arrows, th, pulse, LM);
       return;
@@ -1296,17 +1548,22 @@
     // поверх доски — его не стирает следующая перерисовка клеток
     const fx = FC.VIEW === 'gl' ? (shot ? shotKind2d(shot) : mover ? { k: 'melee', t: 0.22 } : null) : null;
     if (fx && hits.size) fx2d(b, fx, shot, hits, prev2d);
-    for (let y = 7; y >= 0; y--) for (let x = 0; x < 8; x++) {
+    const RG = FC.Glitch ? FC.Glitch.range(G) : null, lo = RG ? RG[0] : 0, hi = RG ? RG[1] : 7, n = hi - lo + 1;
+    b.style.gridTemplateColumns = b.style.gridTemplateRows = n === 8 ? '' : `repeat(${n}, calc(var(--cs) * 8 / ${n}))`;
+    const GH = FC.Glitch ? FC.Glitch.ghosts2d(G) : null;
+    for (let y = hi; y >= lo; y--) for (let x = lo; x <= hi; x++) {
+      const inside = x >= 0 && x < 8 && y >= 0 && y < 8;
       const d = document.createElement('div');
-      d.className = 'cell ' + ((x + y) % 2 === 0 ? 'dark' : 'light');
+      d.className = 'cell ' + ((x + y) % 2 === 0 ? 'dark' : 'light') + (inside ? '' : ' ring');
       d.dataset.x = x; d.dataset.y = y;
       let h = '';
-      if (x === 0) h += `<span class="rk">${y + 1}</span>`;
-      if (y === 0) h += `<span class="fl">${'abcdefgh'[x]}</span>`;
+      if (x === 0 && inside) h += `<span class="rk">${y + 1}</span>`;
+      if (y === 0 && inside) h += `<span class="fl">${'abcdefgh'[x]}</span>`;
       if (LM[x + ',' + y]) d.classList.add('last-' + LM[x + ',' + y]);
       if (G.curses.some(c => c.x === x && c.y === y)) { d.classList.add('cursed'); h += '<span class="curse">☠</span>'; }
-      const p = G.board[y][x];
+      const p = inside ? G.board[y][x] : (FC.Glitch ? FC.Glitch.ringPiece(G, x, y) : null);
       for (const up of (UM2[x + ',' + y] || [])) h += pieceHTML(up, G.def(up), ' sub', false, '');
+      if (GH && GH[x + ',' + y]) h += pieceHTML(GH[x + ',' + y], G.def(GH[x + ',' + y]), ' sub ghost', false, '');
       if (p) {
         const def = G.def(p);
         let cls = def.royal && th[p.owner] ? ' threatened' : '';
@@ -1658,7 +1915,7 @@
       for (const b of tabs.children) b.classList.toggle('on', b.dataset.f === id);
       const F = FC.FACTIONS[id];
       const types = [...new Set([F.pawn].concat(F.back))];
-      for (const t of Object.keys(FC.PIECES)) if (FC.PIECES[t].faction === id && !types.includes(t)) types.push(t);
+      for (const t of Object.keys(FC.PIECES)) if (FC.PIECES[t].faction === id && !types.includes(t) && !FC.PIECES[t].hidden) types.push(t);
       $('cardList').innerHTML = `<p class="fdesc2" style="border-color:${F.color}">${F.desc}</p>` + types.map(t => {
         const d = FC.PIECES[t];
         const tags = [d.royal ? '👑 лидер' : '', d.ranged ? '🎯 дальняя атака' : '', d.promote ? 'превращается' : ''].filter(Boolean).join(' · ');
@@ -1674,7 +1931,7 @@
 
   window.addEventListener('DOMContentLoaded', init);
   FC.UI = {
-    get G() { return G; }, get ai() { return ai; }, get netSide() { return net ? net.side : null; }, onRender: null,
+    get G() { return G; }, get ai() { return ai; }, get netSide() { return net ? net.side : null; }, onRender: null, toast: (m, i) => toast(m, i),
     // для автопроверки 2D-эффектов: выстрел фигурой с клетки (x,y) по клетке (tx,ty), фигура-цель не трогается
     fx2dTest: (x, y, tx, ty, type) => { const p = G.at(x, y); if (!p) return null; const was = p.type; if (type) p.type = type;
       const k = shotKind2d({ pid: p.id }); p.type = was; fx2d($('board'), k, { pid: p.id, x, y, hits: [[tx, ty]] }, new Set([tx + ',' + ty]), null); return k; },

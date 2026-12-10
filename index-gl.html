@@ -41,6 +41,8 @@
       </div>
     </div>
     <button id="startBtn" class="big">Бросить монету и начать</button>
+    <div class="tutorRow"><button id="rankedBtn" class="big">⚔ Рейтинговая игра<small>нажмите «Играть» — система подберёт соперника вашего уровня; фракция — как у Игрока 1</small></button></div>
+    <div id="acctLine" class="hint" style="text-align:center"></div>
     <div class="tutorRow"><button id="onlineBtn" class="big">🌐 Онлайн-игра<small>с другом на разных устройствах — по ссылке или коду комнаты</small></button></div>
     <div class="tutorRow"><button id="tutorBtn" class="big">🎓 Обучение с ботом<small>вы — Белые (Игрок 1), бот — Чёрные; его ферзь объясняет каждый ход</small></button></div>
     <div class="tlevel"><span>Сложность бота в обучении:</span>
@@ -49,7 +51,7 @@
       <label><input type="radio" name="tutorLevel" data-set="tutorLevel" value="5"> Сложный <small>на 5 ходов</small></label></div>
     <div class="tutorRow"><button id="unlockBtn" class="big">🔓 Открытие фракций<small>победите фракцию — и сможете играть за неё</small></button>
       <button id="openAllBtn">🔓 Открыть все фракции</button></div>
-    <p><button class="cardsBtn">📖 Справочник фигур</button> <a class="viewlink" href="index3d.html">Упрощённый 3D-вид →</a> <label class="boardpick">Доска: <select data-set="board2d"><option value="">3D</option><option value="1">2D</option></select></label></p>
+    <p><button id="profileBtn">👤 Профиль</button> <button class="cardsBtn">📖 Справочник фигур</button> <a class="viewlink" href="index3d.html">Упрощённый 3D-вид →</a> <label class="boardpick">Доска: <select data-set="board2d"><option value="">3D</option><option value="1">2D</option></select></label></p>
     <p class="hint">Цель — поставить мат вражескому лидеру. 1-е нажатие на фигуру — обычные ходы, 2-е — особые способности.</p>
   </div>
 
@@ -81,6 +83,7 @@
 
     <!-- меню (кнопка ☰ рядом с картой) -->
     <div id="menu" class="hudpanel hidden">
+      <button id="profileMi" class="mi">👤 Профиль и достижения</button>
       <button class="cardsBtn mi">📖 Справочник фигур</button>
       <button id="rulesBtn" class="mi">📜 Правила</button>
       <button id="newGame" class="mi">⟲ Новая игра</button>
@@ -267,6 +270,7 @@
   <script src="js/factions/angels.js"></script>
   <script src="js/factions/fishfolk.js"></script>
   <script src="js/factions/gallars.js"></script>
+  <!--DEV--><script src="dev/glitchlings/glitchlings.js"></script><!--/DEV-->
   <script src="js/ai.js"></script>
   <script src="js/tutor.js"></script>
   <script src="js/talk.js"></script>
@@ -274,6 +278,12 @@
   <script src="js/reactions.js"></script>
   <script src="js/scenes.js"></script>
   <script src="js/net.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/profile.js"></script>
+  <script src="js/ranked-core.js"></script>
+  <script src="js/rules-version.js"></script>
+  <script src="js/online-config.js"></script>
+  <script src="js/account.js"></script>
   <script src="js/sfx.js"></script>
   <script src="js/icons2d.js"></script><script src="js/ui.js"></script>
   <script type="importmap">{ "imports": { "three": "./js/vendor/three.module.min.js" } }</script>

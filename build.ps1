@@ -11,9 +11,14 @@ $files = @('index.html', 'index3d.html', 'index-gl.html', 'ANALYSIS.md', 'css\st
   (Get-ChildItem "$root\art\coins" -Filter *.jpg -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\music" -Filter *.mp3 -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\voice" -Recurse -Include *.mp3,*.wav,*.webm -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\sfx" -Filter *.wav -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +   # звуки пасхалок
   (Get-ChildItem "$root\js" -Recurse -Filter *.js | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\models" -Recurse -Filter *.glb | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
-$res = foreach ($f in $files) { "/resource:$root\$f,app/$($f -replace '\\','/')" }
+# dev-only parts (hidden dev faction, folder dev\) never go into the exe: strip <!--DEV-->...<!--/DEV--> from the page
+$devFree = Join-Path $env:TEMP 'fc-index-gl.html'
+$u8 = New-Object System.Text.UTF8Encoding $false
+[IO.File]::WriteAllText($devFree, ([regex]::Replace([IO.File]::ReadAllText("$root\index-gl.html", $u8), '(?s)\s*<!--DEV-->.*?<!--/DEV-->', '')), $u8)
+$res = foreach ($f in $files) { $src = if ($f -eq 'index-gl.html') { $devFree } else { "$root\$f" }; "/resource:$src,app/$($f -replace '\\','/')" }
 
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 $cargs = @('/nologo', '/target:winexe', '/optimize+', '/codepage:65001', "/out:$root\dist\FractionChess.exe", '/reference:System.Windows.Forms.dll') + $res + "$root\launcher\Launcher.cs"

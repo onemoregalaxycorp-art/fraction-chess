@@ -138,7 +138,7 @@
         if (a.kind === 'summon' && /Скелет/.test(L)) return { key: 'raise', chance: 0.35 };
         return null;
       case 'orcs':
-        if (a.hits && a.hits.length === 2) return { key: 'double', chance: 0.7 };
+        if (a.hits && a.hits.length >= 2) return { key: 'double', chance: 0.7 };   // цепочка шашечных взятий
         return null;
       case 'dwarves':
         if (/сливаются/.test(logs)) return { key: 'upgrade', chance: 0.8 };
@@ -228,8 +228,12 @@
         T() && T().say([{ who: CH().GREAT, side: 'left', text: '42' }], { modal: true, auto: 1800 });
       }
     }
-    if (!cfg.talk || G.winner != null || !T()) { sync(G); return; }
     const mover = free ? G.turn : 1 - G.turn, opp = 1 - mover;
+    // особенность фракции — считается всегда (профиль и достижения, js/profile.js), реплика о ней — ниже
+    const ab = pend && pend.side === mover ? ability(G, pend) : null;
+    if (FC.Profile) try { FC.Profile.step(G, mover, pend && pend.side === mover ? pend : null, ab); } catch (e) { }
+    pend = null;
+    if (!cfg.talk || G.winner != null || !T()) { sync(G); return; }
     ply++;
     const cur = snapshot(G);
     quiet++;
@@ -243,8 +247,6 @@
     if (check) say([[mover, 'check'], [opp, 'checked']]);
 
     // 2½. особенность фракции, которую только что применил ходивший (призыв, «Строй», похищение хода, сдвиг линии…)
-    const ab = pend && pend.side === mover ? ability(G, pend) : null;
-    pend = null;
     if (ab && !done && !busy && cfg.sides[mover]) {
       const k = 'abil.' + ab.key;
       // обязательные реплики (каждая 4-я Пешка, «Строй») — не чаще раза в 8 полуходов; возрождение — всегда
@@ -297,7 +299,10 @@
       if (text && w !== -1) lines.push({ who: CH().speaker(f), side: cfg.place[s], text, mood: kind === 'win' ? 'happy' : 'angry' });
     }
     if (w === -1) { const ds = cfg.sides[1] ? 1 : 0, dv = FC.VOICE_DRAW && FC.VOICE_DRAW[fac(G, ds)];   // «Ничья» — голосом этого лидера, если записана
-      lines.push({ who: CH().speaker(fac(G, ds)), side: cfg.place[ds], text: 'Ничья. Достойная игра с обеих сторон.', voice: dv || undefined }); }
+      // Король Галларцев по имени Олег — своя реплика
+      const oleg = fac(G, ds) === 'gallars' && G.players[ds].kingName === 'Олег' && CH().C.gallars.oleg;
+      lines.push({ who: CH().speaker(fac(G, ds)), side: cfg.place[ds], text: oleg ? oleg.draw : 'Ничья. Достойная игра с обеих сторон.',
+        voice: oleg ? undefined : dv || undefined }); }
     T().skip();
     return T().say(lines.concat(extra || []), { modal: true });
   }
@@ -306,7 +311,7 @@
   // (окно ждёт игрока, партия начинается после него: { wait: true }); иначе — коротко представляются, не мешая игре.
   function intro(G) {
     if (!cfg || !cfg.talk || !T()) return { wait: false, done: Promise.resolve() };
-    const f0 = fac(G, 0), f1 = fac(G, 1), m = CH().matchup(f0, f1);
+    const f0 = fac(G, 0), f1 = fac(G, 1), m = CH().matchup(f0, f1, [G.players[0].kingName, G.players[1].kingName]);
     if (m) {
       const lines = m.map(l => ({ who: CH().speaker(l.side ? f1 : f0), side: cfg.place[l.side], text: l.text, mood: l.mood }));
       return { wait: true, done: T().say(lines, { modal: true }) };

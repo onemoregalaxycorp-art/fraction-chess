@@ -324,6 +324,53 @@
   /* ---------- Диалоги противостояний: кто с кем встречается в начале партии ----------
      Ключ — две фракции через «-» (в любом порядке); a — первая фракция ключа, b — вторая.
      В зеркальном матче (одинаковые фракции) a — белые, b — чёрные. */
+  // Олег — Король Галларцев с редким именем (1 %): «тупая версия игрока», говорит о себе в третьем лице, без акцента.
+  // В этих ситуациях вместо обычных реплик Галларцев (js/characters.js lineV); файлы voice/gallars/oleg_<вид>_<номер>.mp3
+  C.gallars.oleg = {
+    intro: ['Привет! Это Олег. Олег в шахматы с детства играет. Ну… раза два играл.',
+      'Олег — глава экспедиции. Главный, потому что остальные не захотели.',
+      'Олег посмотрел видео про шахматы. Почти две минуты. Олег готов!'],
+    good: ['Ха! Олег так и планировал. Наверное.', 'Олег сделал гениальный ход! Олег сам не понял почему, но гениальный.',
+      'Видишь? Олег тоже умеет думать. Иногда.'],
+    bad: ['Это не Олег! Это лаг! У Олега интернет из другой галактики!', 'Ой. А конь так не ходит? А… ходит. Но не туда, куда хотел Олег.',
+      'Олег специально. Это такая тактика. Олег тебя запутал, да?'],
+    check: ['Шах! Это шах? Шах! Олег сказал «шах»!', 'Олег поставил шах! Ура! А что Олегу дальше делать?'],
+    checked: ['Эй! Так нечестно! Олег не смотрел!', 'Шах Олегу? Опять? Кто вообще придумал этот шах?'],
+    win: ['Олег победил?! Олег победил! Срочно скажите всем на корабле!', 'Мат! Олег всегда знал, что он гений. Ну, со вчерашнего дня.'],
+    lose: ['Это нечестно. Твои фигуры ходили лучше, чем у Олега.', 'Ничего. Это была разминка Олега. Два раза. Три.'],
+    // реплики с {p} записаны под каждый класс фигуры (род и падеж в записи согласованы); третья — без фигуры, для пешки
+    threat: ['Эй, «{p}»! Олег идёт за тобой!', 'Олег нацелился на «{p}». Олег так в видео видел.', 'Олег кого-то атакует. Кажется.'],
+    threatened: ['Что? «{p}» под ударом? Олег не заметил!', 'Не трогай «{p}»! Это любимая фигура Олега!', 'Ой. Олега атакуют. Олег так не договаривался.'],
+    take: ['Олег съел «{p}»! Олег молодец!', 'Ням! «{p}» теперь у Олега.', 'Олег что-то съел. Вкусно!'],
+    lost: ['Нет! «{p}»! Олег же на тебя рассчитывал!', 'Куда делся «{p}»? Олег только отвернулся!', 'Олег потерял фигуру. Это лаг, точно лаг.'],
+    foeBlunder: ['Ха! Ты отдал «{p}»! Даже Олег так не делает. Ну, иногда делает.', '«{p}» стоит без защиты? Олег не верит своим глазам!', 'Ты ошибся! Олег видел! Олег всё видел!'],
+    blunder: ['Ой. Олег поставил «{p}» под удар. Олег хотел не так.', 'Это не Олег подставил «{p}». Это мышка сама нажала!', 'Олег ошибся? Нет. Это была проверка. Для тебя.'],
+    abil: {
+      teleport: ['Телепорт! Олег сам не знает, как это работает. Но работает!', 'Фигуры поменялись местами. Олег так задумал. Честно.'],
+      cheeks: ['Хомяк надул щёки! Олег тоже так умеет.', 'Щёки хомяка — самое умное на этой доске. После Олега.'],
+      foresight: ['Архонт подсказывает Олегу ходы. Это не читы, это помощник!', 'Олег видит будущее! Там Олег выигрывает. Ну, почти.'],
+      rollback: ['Отмена хода! Олег так всегда в компьютерных играх делает.', 'Олег отматывает время назад. Ничего не было!']
+    },
+    // названий дебютов Олег не знает — реплики без {o}
+    chess: {
+      opening: ['О! Это какой-то дебют. Олег забыл название. Но он точно умный.', 'Олег знает этот дебют! Олег его… видел. Где-то.'],
+      middle: ['Миттель… миттельшпиль! Олег выучил это слово вчера.'],
+      endgame: ['Фигур мало осталось. Олег теперь точно не запутается.']
+    },
+    draw: 'Ничья? Значит, Олег не проиграл! Олег считает это победой.',
+    // диалоги встреч: номер реплики в MATCHUPS → реплика Олега (реплики соперника не меняются)
+    mu: {
+      'gallars-humans': { 0: 'Привет, король! Это Олег. Олег тоже король. Почти такой же.', 2: 'Строй? Олег не знает, что такое строй. Но у Олега есть телепорт!',
+        4: 'Олег тоже храбрый! Олег один раз сам кнопку нажал. Давай играть!' },
+      'gallars-orcs': { 1: 'Олег играет во всё! В шашки, в шахматы… В шашки лучше.', 3: 'Ура, шашки! А… тут же шахматы. Ладно, Олег сделает вид.' },
+      'gallars-elves': { 1: 'Это не масло! Олег ел пиццу. Пицца — лучшее решение во вселенной!', 3: 'Олег зовёт это обедом.' },
+      'gallars-dwarves': { 1: 'Ого! Великий механизм! Олег хочет такой же. Можно потрогать?', 3: 'А у Олега кнопка. Красная. Олег не знает, что она делает.' },
+      'gallars-chthon': { 1: 'Ты старше звёзд? Олег думал, ты просто большой. Ты аномалия?', 3: 'Олег запутался. Олег просто будет играть.' },
+      'gallars-gallars': { 0: 'Привет! Это Олег, глава экспедиции. А ты кто?', 2: 'Две экспедиции? Олег думал, он тут один главный. Обидно.',
+        1: 'Олег тоже глава этой экспедиции! Олег первый занял!', 3: 'Кто проиграет — пишет отчёт. Олег писать не умеет, так что Олег выиграет.' }
+    }
+  };
+
   const MATCHUPS = {
     'humans-demons': [
       ['a', 'Снова ты, исчадие пламени. Королевство не забыло твоих набегов.'],
@@ -459,11 +506,17 @@
     ]
   };
   // диалог противостояния для партии fa (белые) против fb (чёрные): [{ side: 0|1, text }]
-  function matchup(fa, fb) {
-    let m = MATCHUPS[fa + '-' + fb], flip = false;
-    if (!m && fa !== fb) { m = MATCHUPS[fb + '-' + fa]; flip = true; }
+  // names — имена Королей сторон (Галларцы): у Короля по имени Олег свои реплики в диалоге (C.gallars.oleg.mu)
+  function matchup(fa, fb, names) {
+    let key = fa + '-' + fb, m = MATCHUPS[key], flip = false;
+    if (!m && fa !== fb) { key = fb + '-' + fa; m = MATCHUPS[key]; flip = true; }
     if (!m) return null;
-    return m.map(([who, text, mood]) => ({ side: (who === 'a') !== flip ? 0 : 1, text, mood }));
+    const [ka, kb] = key.split('-'), om = C.gallars.oleg.mu[key] || {};
+    return m.map(([who, text, mood], i) => {
+      const side = (who === 'a') !== flip ? 0 : 1, f = who === 'a' ? ka : kb;
+      if (f === 'gallars' && names && names[side] === 'Олег' && om[i]) text = om[i];
+      return { side, text, mood };
+    });
   }
 
   const rnd = a => a[Math.floor(Math.random() * a.length)];
@@ -473,12 +526,16 @@
     const c = C[f]; if (!c) return null;
     // «abil.steal» — реплика на особенность фракции
     const [k1, k2] = kind.split('.');
-    const pool = k2 ? (c[k1] || {})[k2] : c[kind];
-    if (!pool || !pool.length) return null;
     vars = vars || {};
+    // Король Галларцев по имени Олег говорит только своими репликами (C.gallars.oleg), добавок extra к ним нет
+    const oleg = f === 'gallars' && vars.name === 'Олег' && c.oleg && (k2 ? (c.oleg[k1] || {})[k2] : c.oleg[kind]);
+    const pool = oleg || (k2 ? (c[k1] || {})[k2] : c[kind]);
+    if (!pool || !pool.length) return null;
     // если у лидера есть записанные реплики этого вида — берём из них (например, на пешке реплики с {p} без голоса,
     // поэтому выбираем озвученную без названия фигуры); нет ни одной — любую, она пойдёт текстом
-    const voiced = t => /\{p\}/.test(t) ? !!(FC.VOICE_P && FC.VOICE_P[t] && vars.cls && FC.VOICE_P[t][vars.cls]) : !!(FC.VOICE_LINES && FC.VOICE_LINES[t]);
+    // {name}/{o} (Галларцы) записаны под каждое значение — проверяем уже готовый текст
+    const fill = t => t.replace(/\{name\}/g, vars.name || 'Галларцев').replace(/\{o\}/g, vars.o || 'дебют');
+    const voiced = t => /\{p\}/.test(t) ? !!(FC.VOICE_P && FC.VOICE_P[t] && vars.cls && FC.VOICE_P[t][vars.cls]) : !!(FC.VOICE_LINES && FC.VOICE_LINES[fill(t)]);
     const vpool = pool.filter(voiced);
     const base = rnd(vpool.length ? vpool : pool);
     let t = base, extra = null;
@@ -486,7 +543,7 @@
     const chance = f === 'undead' ? 0.25 : f === 'dwarves' ? 0.3 : f === 'elves' ? 0.3 : f === 'chthon' ? 0.2 : f === 'gallars' ? 0.2 : f === 'angels' ? 0.15 : 0;
     // добавка к озвученной реплике — тоже только из озвученных, чтобы реплика не осталась без голоса
     const xpool = c.extra && (voiced(base) && c.extra.some(voiced) ? c.extra.filter(voiced) : c.extra);
-    if (xpool && Math.random() < chance) { extra = rnd(xpool); t += ' ' + extra; }
+    if (xpool && !oleg && Math.random() < chance) { extra = rnd(xpool); t += ' ' + extra; }
     let voice;
     if (/\{p\}/.test(base)) {
       const rec = FC.VOICE_P && FC.VOICE_P[base] && vars.cls && FC.VOICE_P[base][vars.cls];
@@ -530,7 +587,8 @@
     formation_0: C.humans.abil.formation[0], formation_1: C.humans.abil.formation[1], formation_2: C.humans.abil.formation[2],
     vs_demons_0: MATCHUPS['humans-demons'][0][1], vs_demons_2: MATCHUPS['humans-demons'][2][1],      // встречи фракций
     vs_gallars_1: MATCHUPS['gallars-humans'][1][1], vs_gallars_3: MATCHUPS['gallars-humans'][3][1],
-    vs_humans_0: MATCHUPS['humans-humans'][0][1], vs_humans_1: MATCHUPS['humans-humans'][1][1]
+    vs_humans_0: MATCHUPS['humans-humans'][0][1], vs_humans_1: MATCHUPS['humans-humans'][1][1],
+    vs_demons_4: MATCHUPS['humans-demons'][4][1]   // передразнивание «На трон село…» (Alpha, 08.12.2026)
   }), VO('elves', {                                            // Эльфы — Королева, голос Primetime
     intro_0: C.elves.intro[0], intro_1: C.elves.intro[1], intro_3: C.elves.intro[3], intro_4: C.elves.intro[4],
     good_0: C.elves.good[0], good_1: C.elves.good[1], good_2: C.elves.good[2], good_3: C.elves.good[3], good_4: C.elves.good[4], good_5: C.elves.good[5],
@@ -538,9 +596,10 @@
     check_0: C.elves.check[0], check_1: C.elves.check[1], check_2: C.elves.check[2],
     checked_0: C.elves.checked[0], checked_1: C.elves.checked[1], checked_2: C.elves.checked[2],
     win_0: C.elves.win[0], win_1: C.elves.win[1], win_2: C.elves.win[2], lose_1: C.elves.lose[1],
-    extra_1: C.elves.extra[1], extra_2: C.elves.extra[2], extra_3: C.elves.extra[3], extra_4: C.elves.extra[4], extra_5: C.elves.extra[5],
+    extra_0: C.elves.extra[0], extra_1: C.elves.extra[1], extra_2: C.elves.extra[2], extra_3: C.elves.extra[3], extra_4: C.elves.extra[4], extra_5: C.elves.extra[5],
     take_0: C.elves.take[0], take_2: C.elves.take[2], take_4: C.elves.take[4], lost_1: C.elves.lost[1], lost_2: C.elves.lost[2],
-    blunder_2: C.elves.blunder[2], lose_0: C.elves.lose[0], lose_2: C.elves.lose[2], shot_1: C.elves.abil.shot[1], shot_2: C.elves.abil.shot[2]
+    blunder_2: C.elves.blunder[2], lose_0: C.elves.lose[0], lose_2: C.elves.lose[2], shot_1: C.elves.abil.shot[1], shot_2: C.elves.abil.shot[2],
+    shot_3: C.elves.abil.shot[3]   // 08.12.2026: прошла фильтр с паузой «Позволь… показать»
   }), VO('undead', {                                           // Нежить — Лич, голос Shadow
     intro_0: C.undead.intro[0], intro_1: C.undead.intro[1], intro_2: C.undead.intro[2], intro_3: C.undead.intro[3], intro_4: C.undead.intro[4],
     good_0: C.undead.good[0], good_1: C.undead.good[1], good_2: C.undead.good[2], good_3: C.undead.good[3], good_4: C.undead.good[4], good_5: C.undead.good[5],
@@ -591,22 +650,54 @@
       warp_0: C.chthon.abil.warp[0], warp_1: C.chthon.abil.warp[1], warp_2: C.chthon.abil.warp[2]
     }).map(([f, t]) => [t, 'voice/chthon/' + f + '.webm'])));
 
-  // Галларцы — Король, клон голоса по записи автора: все реплики без подстановок ({name}, {o} — без голоса)
+  // Галларцы — Король, клон голоса по записи автора: реплики без подстановок
   {
     const g = C.gallars, GV = {};
     for (const k of ['intro', 'good', 'bad', 'check', 'checked', 'win', 'lose', 'extra']) (g[k] || []).forEach((t, i) => { if (!/\{/.test(t)) GV[k + '_' + i] = t; });
     for (const k in g.abil) g.abil[k].forEach((t, i) => { if (!/\{/.test(t)) GV[k + '_' + i] = t; });
     for (const k in g.chess) g.chess[k].forEach((t, i) => { if (!/\{/.test(t)) GV['chess_' + k + '_' + i] = t; });
+    // реплики с {name} и {o} записаны целиком под каждое имя Короля и каждый дебют (08.12.2026); привязка — по готовому тексту.
+    // Порядок списков = номера в именах файлов: имена — как в js/factions/gallars.js (Олег + NAMES), дебюты — OPENINGS в js/reactions.js
+    const NAMES = ['Олег', 'Чатуранга', 'Шатрандж', 'Карлсен', 'Фишер', 'Каспаров', 'Карпов', 'Капабланка', 'Морфи', 'Полгар', 'Хармон', 'Вэньцзюнь', 'Накамура'];
+    const OPEN = ['Итальянская партия', 'Испанская партия', 'Шотландская партия', 'Защита Филидора', 'Русская партия', 'Королевский гамбит',
+      'Венская партия', 'Ферзевый гамбит', 'Сицилианская защита', 'Французская защита', 'Защита Каро — Канн', 'Скандинавская защита',
+      'Защита Алехина', 'Защита Пирца — Уфимцева', 'Голландская защита', 'Индийская защита', 'Открытые дебюты', 'Закрытые дебюты',
+      'Английское начало', 'Дебют Рети', 'Дебют Берда', 'Дебют Ларсена'];
+    for (const [k, i] of [['intro', 0], ['intro', 3], ['check', 0], ['win', 1]])
+      NAMES.forEach((n, j) => { GV[k + '_' + i + '_n' + j] = g[k][i].replace(/\{name\}/g, n); });
+    g.chess.opening.forEach((t, i) => OPEN.forEach((o, j) => { GV['opening_' + i + '_o' + j] = t.replace(/\{o\}/g, o); }));
+    // Олег (08.12.2026): файлы oleg_<вид>_<номер>, способности и шахматы — oleg_<способность|фаза>_<номер>, ничья — oleg_draw
+    const o = g.oleg;
+    for (const k in o) if (Array.isArray(o[k])) o[k].forEach((t, i) => { if (!/\{/.test(t)) GV['oleg_' + k + '_' + i] = t; });
+    for (const grp of [o.abil, o.chess]) for (const k in grp) grp[k].forEach((t, i) => { GV['oleg_' + k + '_' + i] = t; });
+    GV.oleg_draw = o.draw;
+    for (const key in o.mu) { const opp = key.split('-')[1]; for (const i in o.mu[key]) GV['oleg_vs_' + opp + '_' + i] = o.mu[key][i]; }
     Object.assign(FC.VOICE_LINES, VO('gallars', GV));
   }
   // Демоны — Король, клон голоса по референсу автора, эмоция Angry, обработка «Владыка» (demonC) → Opus/WebM.
-  // good_1 не записана (фильтр сервиса); реплики с {p} — в FC.VOICE_P ниже
+  // good_1 записана без «глупец» (фильтр сервиса); реплики с {p} — в FC.VOICE_P ниже
   {
     const d = C.demons, DV = {};
     for (const k of ['intro', 'good', 'bad', 'lost', 'check', 'checked', 'win', 'lose'])
-      (d[k] || []).forEach((t, i) => { if (!/\{/.test(t) && k + '_' + i !== 'good_1') DV[k + '_' + i] = t; });
+      (d[k] || []).forEach((t, i) => { if (!/\{/.test(t)) DV[k + '_' + i] = t; });
     for (const k in d.abil) d.abil[k].forEach((t, i) => { if (!/\{/.test(t)) DV[k + '_' + i] = t; });
     Object.assign(FC.VOICE_LINES, Object.fromEntries(Object.entries(DV).map(([f, t]) => [t, 'voice/demons/' + f + '.webm'])));
+  }
+  // Орки — Вождь, клон «Orc Chief v2» по пародии автора, эмоция Angry (08.12.2026); реплики с {p} — в FC.VOICE_P ниже
+  {
+    const o = C.orcs, OV = {};
+    for (const k of ['intro', 'good', 'bad', 'take', 'lost', 'blunder', 'check', 'checked', 'win', 'lose'])
+      (o[k] || []).forEach((t, i) => { if (!/\{/.test(t)) OV[k + '_' + i] = t; });
+    for (const k in o.abil) o.abil[k].forEach((t, i) => { if (!/\{/.test(t)) OV[k + '_' + i] = t; });
+    Object.assign(FC.VOICE_LINES, VO('orcs', OV));
+  }
+  // Дварфы — Король, клон «Dwarf King» по записи автора, эмоция Angry (08.12.2026); реплики с {p} — в FC.VOICE_P ниже
+  {
+    const d = C.dwarves, WV = {};
+    for (const k of ['intro', 'good', 'bad', 'take', 'lost', 'check', 'checked', 'win', 'lose', 'extra'])
+      (d[k] || []).forEach((t, i) => { if (!/\{/.test(t)) WV[k + '_' + i] = t; });
+    for (const k in d.abil) d.abil[k].forEach((t, i) => { if (!/\{/.test(t)) WV[k + '_' + i] = t; });
+    Object.assign(FC.VOICE_LINES, VO('dwarves', WV));
   }
   /* диалоги встречи фракций: файл voice/<фракция>/vs_<соперник>_<номер реплики в MATCHUPS>; у Людей — в списке выше */
   const MU_FILES = {
@@ -617,7 +708,9 @@
     chthon: ['webm', 'vs_chthon_0', 'vs_chthon_1', 'vs_chthon_2', 'vs_fishfolk_0', 'vs_fishfolk_2', 'vs_gallars_0', 'vs_gallars_2'],
     gallars: ['mp3', 'vs_humans_0', 'vs_humans_2', 'vs_humans_4', 'vs_orcs_1', 'vs_orcs_3', 'vs_elves_1', 'vs_elves_3', 'vs_dwarves_1', 'vs_dwarves_3',
       'vs_chthon_1', 'vs_chthon_3', 'vs_gallars_0', 'vs_gallars_1', 'vs_gallars_2', 'vs_gallars_3'],
-    demons: ['webm', 'vs_humans_1', 'vs_humans_3', 'vs_angels_1', 'vs_angels_3', 'vs_demons_0', 'vs_demons_1', 'vs_demons_2', 'vs_demons_3']
+    demons: ['webm', 'vs_humans_1', 'vs_humans_3', 'vs_angels_1', 'vs_angels_3', 'vs_demons_0', 'vs_demons_1', 'vs_demons_2', 'vs_demons_3'],
+    orcs: ['mp3', 'vs_elves_1', 'vs_elves_3', 'vs_fishfolk_0', 'vs_fishfolk_2', 'vs_gallars_0', 'vs_gallars_2', 'vs_orcs_0', 'vs_orcs_1', 'vs_orcs_2', 'vs_orcs_3'],
+    dwarves: ['mp3', 'vs_elves_0', 'vs_elves_2', 'vs_elves_4', 'vs_gallars_0', 'vs_gallars_2', 'vs_dwarves_0', 'vs_dwarves_1', 'vs_dwarves_2', 'vs_dwarves_3']
   };
   for (const [key, ls] of Object.entries(MATCHUPS)) {
     const [fa, fb] = key.split('-');
@@ -629,7 +722,7 @@
   // «Ничья. Достойная игра с обеих сторон.» (js/reactions.js) — голосом лидера стороны, которая её говорит
   FC.VOICE_DRAW = { humans: 'voice/humans/draw.mp3', elves: 'voice/elves/draw.mp3', undead: 'voice/undead/draw.mp3',
     angels: 'voice/angels/draw.webm', fishfolk: 'voice/fishfolk/draw.webm', chthon: 'voice/chthon/draw.webm', gallars: 'voice/gallars/draw.mp3',
-    demons: 'voice/demons/draw.webm' };
+    demons: 'voice/demons/draw.webm', orcs: 'voice/orcs/draw.mp3', dwarves: 'voice/dwarves/draw.mp3' };
 
   /* реплики с {p} записаны целиком под каждый класс фигуры (конь, ладья, ферзь, король, слон; пешка — без голоса):
      шаблон реплики → { класс: файл }. Род и падеж в записи согласованы с классом, текст на экране не меняется */
@@ -650,7 +743,11 @@
     VP('fishfolk', 'webm', KINDS('fishfolk', [...BASIC, 'abil.petrify'])),
     VP('chthon', 'webm', KINDS('chthon', [...BASIC, 'abil.infect', 'abil.mind'])),
     VP('demons', 'webm', KINDS('demons', [...BASIC, 'abil.steal'])),   // Король демонов, клон + «Владыка»
-    VP('gallars', 'mp3', KINDS('gallars', BASIC)));
+    VP('gallars', 'mp3', KINDS('gallars', BASIC)),
+    VP('orcs', 'mp3', KINDS('orcs', BASIC)),   // Вождь орков, клон v2 + Angry
+    VP('dwarves', 'mp3', KINDS('dwarves', BASIC)),   // Король дварфов, клон + Angry
+    // Олег: oleg_<вид>_<номер>_<класс>.mp3
+    VP('gallars', 'mp3', Object.fromEntries(BASIC.flatMap(k => C.gallars.oleg[k].map((t, i) => ['oleg_' + k + '_' + i, t]).filter(([, t]) => /\{p\}/.test(t))))));
 
   FC.Chars = { C, line, lineV, speaker, GREAT, matchup, PORTRAITS };
 })((typeof window !== 'undefined' ? window : globalThis).FC);

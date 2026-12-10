@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Ranked core test</title>
+<pre id="out">running…</pre>
+<script src="../js/engine.js"></script>
+<script src="../js/factions/humans.js"></script>
+<script src="../js/factions/orcs.js"></script>
+<script src="../js/factions/demons.js"></script>
+<script src="../js/factions/undead.js"></script>
+<script src="../js/factions/dwarves.js"></script>
+<script src="../js/factions/elves.js"></script>
+<script src="../js/factions/chthon.js"></script>
+<script src="../js/factions/angels.js"></script>
+<script src="../js/factions/fishfolk.js"></script>
+<script src="../js/factions/gallars.js"></script>
+<script src="../js/ranked-core.js"></script>
+<script>
+// случайные партии: ходы делаются через FC.Ranked.apply, потом партия прогоняется заново и разбирается
+const R = FC.Ranked, out = [];
+function randomMove(G) {
+  const pend = G.nextPending();
+  if (pend) { const list = pend.kind === 'cells' ? pend.cells : pend.options; return { t: 'pend', i: Math.floor(Math.random() * list.length), h: R.syncKey(G), s: pend.owner }; }
+  // как игрок: выбрать фигуру, затем одно из её действий (ссылка через клетку фигуры)
+  const ps = [...G.acting(G.turn)].sort(() => Math.random() - 0.5);
+  for (const { x, y } of ps) {
+    const l = R.actList(G, x, y);
+    if (!l.length) continue;
+    const a = l[Math.floor(Math.random() * l.length)], sig = R.actSig(a);
+    return { t: 'act', src: [x, y], sig, n: l.filter(b => R.actSig(b) === sig).indexOf(a), h: R.syncKey(G), s: G.turn, ms: 1000 + Math.random() * 9000 };
+  }
+  const all = G.allActions(G.turn);
+  if (!all.length) return null;
+  const a = all[Math.floor(Math.random() * all.length)];
+  const sig = R.actSig(a), same = all.filter(b => R.actSig(b) === sig);
+  // как в игре: ссылка через клетку фигуры, если действие есть в её списке
+  const src = a.from ? [a.from.x, a.from.y] : null;
+  if (src) { const l = R.actList(G, src[0], src[1]).filter(b => R.actSig(b) === sig); if (l.length) return { t: 'act', src, sig, n: 0, h: R.syncKey(G), s: G.turn, ms: 1000 + Math.random() * 9000 }; }
+  return { t: 'act', src: null, sig, n: same.indexOf(a), h: R.syncKey(G), s: G.turn, ms: 1000 + Math.random() * 9000 };
+}
+window.runTest = function (games) {
+  const facs = Object.keys(FC.FACTIONS), res = { games: 0, errors: [], plies: 0, replayMs: [], maxReplayMs: 0, analyzeOk: 0 };
+  for (let g = 0; g < games; g++) {
+    const f0 = facs[g % facs.length], f1 = facs[(g * 3 + 1) % facs.length], first = g % 2;
+    const G = R.newGame(f0, f1, first), moves = [];
+    try {
+      for (let k = 0; k < 400 && G.winner == null; k++) {
+        const m = randomMove(G);
+        if (!m) break;
+        const err = R.apply(G, m, m.s);
+        if (err) { res.errors.push(`${f0}-${f1} ply ${k}: ${err}`); break; }
+        // чужой ход должен отклоняться
+        moves.push(m);
+      }
+      const t0 = performance.now();
+      const G2 = R.replay(f0, f1, first, moves);
+      const dt = performance.now() - t0;
+      res.replayMs.push(Math.round(dt)); res.maxReplayMs = Math.max(res.maxReplayMs, Math.round(dt));
+      if (G2.winner !== G.winner || R.syncKey(G2) !== R.syncKey(G)) res.errors.push(`${f0}-${f1}: replay differs`);
+      const sum = R.analyze(f0, f1, first, moves);
+      if (sum.plies === moves.length) res.analyzeOk++;
+      res.plies += moves.length; res.games++;
+      if (g === 0) res.sample = { f0, f1, winner: sum.winner, reason: sum.reason, turns: sum.turns, lost: sum.lost, material: sum.material.slice(-3) };
+    } catch (e) { res.errors.push(`${f0}-${f1}: ${e.message}`); }
+  }
+  // чужой ход и неверная ссылка
+  const G = R.newGame('humans', 'orcs', 0);
+  const m = randomMove(G);
+  res.wrongSide = R.apply(G, Object.assign({}, m), 1);
+  res.badSig = R.apply(G, Object.assign({}, m, { sig: '["move",0,0]' }), 0);
+  // Glicko-2: пример из статьи Глицкмана не воспроизводим целиком (там 3 партии), проверяем направление и величину
+  res.glickoWin = R.glicko({ rating: 1500, rd: 350, vol: 0.06 }, { rating: 1500, rd: 350, vol: 0.06 }, 1);
+  res.glickoLoss = R.glicko({ rating: 1500, rd: 80, vol: 0.06 }, { rating: 1400, rd: 80, vol: 0.06 }, 0);
+  return res;
+};
+document.getElementById('out').textContent = 'ready';
+</script>

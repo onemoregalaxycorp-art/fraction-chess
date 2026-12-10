@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Просмотр GLB</title>
+<style>html,body{margin:0;height:100%;background:#2b2d31;overflow:hidden}</style></head>
+<body>
+<!-- Предпросмотр модели: tools/view_glb.html?f=meshy/board/orcs_board_meshy.glb&yaw=30&pitch=40 -->
+<script type="importmap">{ "imports": { "three": "../js/vendor/three.module.min.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '../js/vendor/GLTFLoader.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); r.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2b2d31);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(2, 4, 3); scene.add(sun);
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 100);
+window.VIEW = { cam, r, scene };
+new GLTFLoader().load('../' + q.get('f'), g => {
+  const o = g.scene; scene.add(o);
+  const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+  window.VIEW.size = box.getSize(new THREE.Vector3()).toArray();
+  const yaw = +(q.get('yaw') || 0) * Math.PI / 180, pitch = +(q.get('pitch') || 40) * Math.PI / 180, d = s * 1.25;
+  cam.position.set(c.x + d * Math.sin(yaw) * Math.cos(pitch), c.y + d * Math.sin(pitch), c.z + d * Math.cos(yaw) * Math.cos(pitch));
+  cam.lookAt(c);
+  const loop = () => { r.render(scene, cam); requestAnimationFrame(loop); }; loop();
+  window.VIEW.ready = true;
+});
+</script>
+</body></html>

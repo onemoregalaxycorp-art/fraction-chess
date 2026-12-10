@@ -13,3 +13,9 @@ art/portraits/src/
 reports/sounds/
 reports/screens-2d/
 reports/board-art/
+
+# скрытая dev-фракция (Глюклинги) и её описание — не публиковать в открытый репозиторий
+dev/
+GLITCHLINGS.md
+tools/glitch-test.html
+SESSION_HANDOFF.md

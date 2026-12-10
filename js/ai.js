@@ -92,7 +92,7 @@
     const out = [];
     for (const a of acts) {
       let s = Math.random() * 0.4;
-      const mover = G.at(a.from[0], a.from[1]), md = G.def(mover), mv = pv(md);
+      const mover = a.mover || G.at(a.from[0], a.from[1]), md = G.def(mover), mv = pv(md);   // a.mover — фигура не на клетке доски (dev-фракция)
       if (a.kind === 'capture' || a.kind === 'ranged') {
         for (const [hx, hy] of (a.hits || [[a.x, a.y]])) {
           const q = G.at(hx, hy); if (!q) continue;
@@ -273,11 +273,11 @@
         for (const [dx, dy] of FC.ALL8) { const n = G.at(L.x + dx, L.y + dy); if (n && n.owner !== s && !(n.infBy && n.infBy.side === s)) w -= 0.35; }
       }
       if (box && s === side) box.caps = all.filter(a => isGain(G, a));
-      // Орки: угрозы двойного взятия (две вражеские фигуры одним ходом, в т.ч. шах лидеру вторым взятием),
-      // и прикрытие Шамана своими фигурами
+      // Орки: угрозы цепочки шашечных взятий (две и больше вражеских фигур одним ходом, в т.ч. шах лидеру
+      // последним взятием), и прикрытие Шамана своими фигурами
       if (G.players[s].faction === 'orcs') {
         let dbl = 0;
-        for (const a of all) if (a.hits && a.hits.length === 2) dbl++;
+        for (const a of all) if (a.hits && a.hits.length >= 2) dbl++;
         w += Math.min(dbl, 4) * 0.12;
         if (L) {
           let guard = 0;
@@ -564,7 +564,7 @@
         FC.AI.last = r.last;
         res(a && a.label === r.label ? a : FC.AI.choose(G, owner));   // позиция не совпала — думаем здесь
       });
-      w.postMessage({ id, f: G.players.map(p => p.faction), snap, owner, depth: FC.AI.depth, budget: FC.AI.budgetMs });
+      w.postMessage({ id, f: G.players.map(p => p.faction), snap, owner, depth: FC.AI.depth, budget: FC.AI.budgetMs, extra: FC.WORKER_EXTRA || null });
     });
   }
 

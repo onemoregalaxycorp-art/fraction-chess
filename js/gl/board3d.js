@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 import { stdPiece, STD_H } from './stdpieces.js';
+import { makePuzzle, HOTSPOT_FOR, HOTSPOTS } from './puzzles.js';
 
 const FC = window.FC;
+let MAX_ANISO = 8;                 // максимум анизотропной фильтрации видеокарты (уточняется в init)
 const MOBILE = matchMedia('(pointer: coarse)').matches;   // сенсорный экран (телефон/планшет)
 
 /* ---------- разметка доски диорамы (координаты Blender: Z вверх) ----------
@@ -26,9 +28,68 @@ const BOARDS = {
   stone: { path: 'boards/stone', X0: -0.6549, CW: 0.16227, Y0: -0.5822, RH: 0.15957, ZS: -0.136, ZD: 0,
     lights: [[0.50, 0.79, 0x5eead4, 7], [-0.74, 0.76, 0x5eead4, 5], [-0.76, -0.63, 0x5eead4, 6], [0.79, -0.22, 0x5eead4, 4]],
     rim: 0x5eead4, fog: 0x0b1014, flies: 0x99f6e4, own: 'south', floaters: true },
+  // доска Орков (Meshy по арту art/boards/orcs_concept_v6.png, 09.12.2026) — по образцу формы каменной доски:
+  // ступенчатая деревянная подставка, широкая рамка со вставкой из костей. Клетка a7 у Meshy вышла светлой —
+  // перекрашена в текстуре (tools/orc_board2.py). Сетка измерена по канавкам между плитками
+  orcs: { path: 'boards/orcs', X0: -0.648, CW: 0.161, Y0: -0.566, RH: 0.1544, ZS: -0.205, ZD: 0,
+    lights: [[-0.727, -0.582, 0xff9a3c, 5], [0.72, 0.746, 0xff7a2a, 7], [-0.707, 0.746, 0xffb060, 5], [0.68, -0.68, 0xffa050, 4]],
+    rim: 0xffa24a, fog: 0x120d08, flies: 0xffc46b, own: 'south' },
+  // доска Эльфов (Tripo H3.1 по арту art/boards/elves_concept_v6.png, 09.12.2026): белый мрамор и малахит, лунный храм и дерево
+  // сзади, фонарь и фонтан спереди. Модель повёрнута и увеличена tools/elf_board.py; сетка — по канавкам между плитками
+  // (ряды 1–4 по 0,18; верхний ряд у модели чуть уже — на своей половине Эльфов не виден)
+  elves: { path: 'boards/elves', X0: -0.742, CW: 0.1778, Y0: -0.641, RH: 0.18, ZS: -0.253, ZD: 0,
+    lights: [[-0.82, -0.72, 0xffe9a8, 5], [0.72, -0.72, 0x5eead4, 6], [-0.8, 0.8, 0x9be7ff, 6], [0.75, 0.75, 0x7fffd4, 4]],
+    rim: 0x9fe8d0, fog: 0x0a1012, flies: 0xc8ffe8, own: 'south' },
+  // доска Хтони (Tripo H3.1 по арту art/boards/chthon_concept_v6.png — образец автора, 09.12.2026): плоть и хитин, костяные клинки,
+  // щупальца обвивают доску, разлом сзади справа. tools/board_prep.py: поворот, ×2, по высоте ниже поля ×0,575, выше ×0,6.
+  // Сетка по канавкам (ряды 1–4 по 0,157; задние ряды модели чуть уже — на своей половине не видны).
+  // wobble — щупальца шевелятся (шейдер wobbleShader): плоть за краем подставки и высокие части на углах
+  // 09.12 вечером автор: доски делаем через Meshy → перегенерировано Meshy v7 (3600 кр., 01a25b1a-fc20-7b5e-817a-8155b54c4a2c):
+  // board_prep.py -0.1415 0.924 0.6 meshy (низ −1,254, гребень рамки 0,3), tile_fix.py — e1/f1 были перепутаны. Tripo-версия —
+  // meshy/board/tripo_old/. wobble выключен: на Tripo шевелилось не то (автор), маску переделать завтра под эту модель.
+  chthon: { path: 'boards/chthon', X0: -0.568, CW: 0.1416, Y0: -0.58, RH: 0.1465, ZS: -0.1415, ZD: 0,
+    lights: [[0.8, 0.75, 0xd23cff, 8], [-0.8, 0.75, 0xff3cc8, 5], [-0.8, -0.75, 0xff3cc8, 5], [0.8, -0.75, 0xc040ff, 5]],
+    rim: 0xff4fd8, fog: 0x10060f, flies: 0xff6be6, own: 'south', wobble: false },
+  // доска Ангелов (Tripo H3.1 по арту art/boards/angels_concept_v5.png, 09.12.2026): белый мрамор и лазурит, золото, облака,
+  // храм сзади слева, крылья с солнцем сзади справа, арфа и жаровня спереди. tools/board_prep.py -0.186 0.683 0.8 (низ −1,25 клетки),
+  // затем tools/tile_fix.py — Tripo перепутал цвет 8 клеток, перекрашены копиями правильных. Задние ряды модели чуть уже.
+  // 09.12 перегенерировано Meshy v7 (3600 кр., 01a25b1b-00be-77ba-a949-63f0066f658b): сетка ровная, все клетки верные (tile_fix — без правок);
+  // board_prep.py -0.1978 0.94 0.8 meshy (низ −1,254). Tripo-версия — meshy/board/tripo_old/.
+  angels: { path: 'boards/angels', X0: -0.631, CW: 0.1577, Y0: -0.631, RH: 0.1594, ZS: -0.1978, ZD: 0,
+    lights: [[-0.8, 0.8, 0xffe7a3, 6], [0.8, 0.8, 0xfff1c0, 7], [-0.85, -0.85, 0xffd27a, 5], [0.85, -0.8, 0xbfe3ff, 4]],
+    rim: 0xfff0c8, fog: 0x161a2a, flies: 0xfff4c2, own: 'south' },
+  // доска Рыболюдей (Meshy v7, 3600 кр., 01a25e5e-be83-794b-86e3-5d8623c035bd, по арту art/boards/fishfolk_concept_v8.png, 10.12.2026):
+  // бирюзовый камень и жемчуг, риф по краям, храм сзади слева, устрица сзади справа, щупальца справа, фонарь удильщика, плавник акулы.
+  // v9 (10.12.2026, автор: «перегенерировать, каждое исправление делает хуже»): арт art/boards/fishfolk_concept_v9.png (устрица за углом
+  // рамки на камнях), Meshy v7 качество high (4200 кр., 01a25fb0-3d22-74aa-bf49-007c4136c93a). board_prep 0 1 1 meshy, clear_cells cells=a8
+  // (основание храма), tile_fix force=a8 noauto, tex_upscale 4096. Прошлая версия — meshy/board/fishfolk_board_meshy_v8.glb, meshy/oyster_backup/.
+  fishfolk: { path: 'boards/fishfolk', X0: -0.6263, CW: 0.1342, Y0: -0.4977, RH: 0.1366, ZS: -0.1442, ZD: 0,
+    lights: [[0.75, 0.8, 0xdff6ff, 7], [-0.8, 0.8, 0x5eead4, 5], [-0.8, -0.8, 0x7dd3fc, 6], [0.8, -0.8, 0xff9fb0, 4]],
+    rim: 0x7fe9ff, fog: 0x061420, flies: 0xbff6ff, own: 'south' },
+  // доска Галларцев (Meshy v7, 3600 кр., 01a25e95-9fce-70dd-8e13-8044bad4fb88, по арту art/boards/gallars_concept_v4.png, 10.12.2026):
+  // зимняя планета — стальная обшивка с фиолетовыми огнями, снег и иней на клетках, ёлки, капсула, кольцо телепорта, хомяк, излучатель.
+  // board_prep.py -0.1137 0.821 1 meshy (низ −1,254); clear_cells.py cells=a1,h1,a8 — ледяные кристаллы и люк капсулы убраны;
+  // tile_fix.py force=a1,h1,a8 noauto (снег на клетках сбивает поиск по яркости).
+  gallars: { path: 'boards/gallars', X0: -0.479, CW: 0.1327, Y0: -0.363, RH: 0.129, ZS: -0.1137, ZD: 0,
+    lights: [[0.8, 0.8, 0xb47cff, 8], [-0.8, 0.8, 0xc4d8ff, 5], [-0.8, -0.8, 0xa5b4fc, 5], [0.8, -0.8, 0xc084fc, 6]],
+    rim: 0xc7d2fe, fog: 0x0c0a18, flies: 0xeef2ff, own: 'south' },
+  // доска Дварфов (Meshy v7, 3600 кр., 01a25eb5-3497-72f8-b717-145f7e9cbd6b, по арту art/boards/dwarves_concept_v2.png, 10.12.2026):
+  // гора над рекой лавы, каменная голова короля, паровая кузница, рельсы с вагонеткой, наковальня, бочки. board_prep.py -0.1748 0.605 0.85
+  // meshy (лава глубоко — низ −2,07 → −1,254); clear_cells.py cells=a8,a1 (голова отодвинута с a8), tile_fix force=a8.
+  // puzzle — КРИПТЕКС (js/gl/puzzles.js): на передней рунной полосе у правого угла.
+  dwarves: { path: 'boards/dwarves', X0: -0.596, CW: 0.14475, Y0: -0.579, RH: 0.1555, ZS: -0.1748, ZD: 0,
+    lights: [[0.75, 0.75, 0xff8a2a, 8], [-0.75, 0.8, 0xffb347, 6], [-0.85, -0.85, 0xff6a1a, 6], [0.85, -0.85, 0xffa040, 5]],
+    rim: 0xffb070, fog: 0x140a06, flies: 0xffa64d, own: 'south',
+    puzzle: { kind: 'cryptex', x: 2.6, z: 4.6, ry: 0 } },
+  // доска Людей (Meshy v7, 3600 кр., 01a25ec2-3ab0-782c-8c3a-1e9726d59e3a, по арту art/boards/humans_concept_v1.png, 10.12.2026):
+  // королевская крепость — белый мрамор и синий гранит, стена со рвом и подъёмным мостом, башня, статуя рыцаря, трон, алтарь, корона.
+  // board_prep.py -0.1427 0.665 0.85 meshy (низ −1,886 → −1,254). Клетки без ошибок. Раньше Люди играли на общей каменной.
+  humans: { path: 'boards/humans', X0: -0.596, CW: 0.149, Y0: -0.564, RH: 0.147, ZS: -0.1427, ZD: 0,
+    lights: [[-0.8, 0.8, 0xffd59a, 6], [0.8, 0.8, 0xfff0d0, 5], [-0.85, -0.85, 0xffb347, 6], [0.85, -0.85, 0xffcf70, 5]],
+    rim: 0xbcd4ff, fog: 0x0b0f1a, flies: 0xffe3a3, own: 'south' },
 };
-// своя доска есть у Демонов и Нежити; все остальные фракции играют на общей каменной
-const FACTION_BOARD = { demons: 'demons', undead: 'swamp' };
+// своя доска есть у Демонов, Нежити, Орков, Эльфов, Хтони, Ангелов, Рыболюдей, Галларцев, Дварфов и Людей; все остальные фракции играют на общей каменной
+const FACTION_BOARD = { demons: 'demons', undead: 'swamp', orcs: 'orcs', elves: 'elves', chthon: 'chthon', angels: 'angels', fishfolk: 'fishfolk', gallars: 'gallars', dwarves: 'dwarves', humans: 'humans' };
 const DEFAULT_BOARD = 'stone';
 for (const b of Object.values(BOARDS)) { b.CX = b.X0 + 4 * b.CW; b.CY = b.Y0 + 4 * b.RH; }
 /* Игровое поле общее для обеих половин: клетка 1×1, центр доски в (0,0); ряды 1–4 (белые) — z > 0, ряды 5–8 — z < 0.
@@ -49,7 +110,8 @@ const cellY = (gx, gy) => {
 const cellPos = (gx, gy) => new THREE.Vector3(gx + 0.5 - 4, cellY(gx, gy), -(gy + 0.5 - 4));
 function worldToCell(p) {
   const gx = Math.floor(p.x + 4), gy = Math.floor(-p.z + 4);
-  return gx >= 0 && gx < 8 && gy >= 0 && gy < 8 ? [gx, gy] : null;
+  const r = FC.Glitch && FC.Glitch.pickRing ? 1 : 0;             // dev-фракция: кольцо клеток вокруг доски
+  return gx >= -r && gx < 8 + r && gy >= -r && gy < 8 + r ? [gx, gy] : null;
 }
 // точка диорамы (координаты Blender x, y) → мир
 const boardToWorld = (b, bx, by, h = 0) => new THREE.Vector3((bx - b.CX) / b.CW, h, -(by - b.CY) / b.RH);
@@ -66,7 +128,7 @@ const MODEL_H = { satyr: 1.45 };   // своя высота модели (Сат
 const HEIGHT = { pawn: 1.15, pawn_up: 1.3, knight: 1.4, bishop: 1.4, rook: 1.45, queen: 1.7, king: 1.75 };
 // общий набор моделей (models/std, Meshy) — для фигур без своей модели; одинаков для всех фракций, у чёрных затемнён
 const STD_SHAPES = ['pawn', 'pawn_up', 'knight', 'bishop', 'rook', 'queen', 'king'];
-const STD_YAW = { knight: -1.1 };                 // поворот модели, чтобы морда смотрела вперёд (замерено по модели)
+const STD_YAW = { knight: 0.47 };                 // конь (Meshy, 10.12.2026) — голова к сопернику с лёгким разворотом, как у прежнего
 const STD_TINT = [0xffffff, 0x4a4d57];            // белые — как есть, чёрные — тёмный камень
 const OWNER_COLOR = [0xefe8d8, 0x1d2029];
 
@@ -83,6 +145,7 @@ function init() {
   const host = document.getElementById('glhost');
   renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2));   // телефон: меньше пикселей — плавнее и холоднее
+  MAX_ANISO = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.localClippingEnabled = true;          // доска из двух половин разных фракций
@@ -174,7 +237,161 @@ function loadAssets() {
 // доска партии: каждая половина — доска фракции, которая на ней стоит (белые — ряды 1–4, чёрные — 5–8)
 function boardFor(G) {
   const f = G && G.players ? G.players.map(p => p.faction) : [];
-  return [0, 1].map(i => FACTION_BOARD[f[i]] || DEFAULT_BOARD);
+  const pick = FC.Skins && FC.Skins.board(), mine = mySides();      // скин доски (Профиль → Скины) — на половинах своих сторон
+  return [0, 1].map(i => (pick && pick !== 'auto' && BOARDS[pick] && mine.includes(i)) ? pick : FACTION_BOARD[f[i]] || DEFAULT_BOARD);
+}
+// стороны, за которые играет человек на этом устройстве: по сети — своя; иначе — все, кем не управляет компьютер
+function mySides() {
+  const U = FC.UI; if (!U) return [];
+  if (U.netSide != null) return [U.netSide];
+  const ai = U.ai || [false, false];
+  return [0, 1].filter(s => !ai[s]);
+}
+// какой скин сейчас у фигуры: при смене (новая партия, другая сторона у человека) фигура пересоздаётся
+function skinKey(p, def) {
+  const pal = FC.Skins && def && mySides().includes(p.owner) && FC.Skins.recolor(def.faction);
+  return pal ? def.faction + ':' + pal.main + pal.acc : '';
+}
+// перекраска фигур фракции (Профиль → Скины): основная модель — основной цвет фракции, кристаллы — побочный (светящийся цвет из артов).
+// Кристаллы находим по текстуре: насыщенные голубые, бирюзовые и зелёные участки; у моделей со свечением — ещё и светящиеся части.
+// Яркость текстуры сохраняется (тени и выступы остаются видны). У Чёрных основной цвет темнее.
+function recolorPiece(inst, pal, owner, std) {
+  const main = new THREE.Color(pal.main), acc = new THREE.Color(pal.acc);
+  if (owner === 1) main.multiplyScalar(0.55);
+  inst.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) {
+      if (m.color) m.color.set(0xffffff);
+      if ('metalness' in m) m.metalness = Math.min(m.metalness, 0.2);
+      if ('envMapIntensity' in m) m.envMapIntensity = 0.5;
+      if (m.emissive && m.emissiveMap) m.emissive.copy(acc);          // светящиеся части своих моделей — побочным цветом
+      m.userData.recolor = { main, acc, detect: std ? 1 : 0 };   // у своих моделей фракций кристаллы — только светящиеся части
+      m.onBeforeCompile = recolorShader;
+      m.customProgramCacheKey = () => 'fcRecolor';
+      m.needsUpdate = true;
+    }
+  });
+}
+// кристаллы стандартных фигур чёрных — красные: бирюзовые (насыщенные, синий/зелёный > красного) пиксели текстуры → красные со свечением
+const RED_CRYS = new THREE.Color(0xff2b2b);
+function redCrystalShader(sh) {
+  sh.uniforms.uCrys = { value: RED_CRYS };
+  sh.fragmentShader = 'uniform vec3 uCrys;\nfloat gCrys = 0.0;\n' + sh.fragmentShader
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 c = diffuseColor.rgb;
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        float sat = mx > 0.001 ? (mx - mn) / mx : 0.0;
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        gCrys = smoothstep(0.22, 0.42, sat) * step(c.r * 1.05, max(c.g, c.b));
+        diffuseColor.rgb = mix(c, uCrys * (0.35 + 2.4 * lum), gCrys);
+      }`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uCrys * gCrys * 0.55;');
+}
+function recolorShader(sh) {
+  const rc = this.userData.recolor || { main: new THREE.Color(1, 1, 1), acc: new THREE.Color(1, 1, 1) };
+  sh.uniforms.uMain = { value: rc.main }; sh.uniforms.uAcc = { value: rc.acc }; sh.uniforms.uDetect = { value: rc.detect == null ? 1 : rc.detect };
+  sh.fragmentShader = 'uniform vec3 uMain;\nuniform vec3 uAcc;\nuniform float uDetect;\nfloat gCrys = 0.0;\n' + sh.fragmentShader
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 c = diffuseColor.rgb;
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        float sat = mx > 0.001 ? (mx - mn) / mx : 0.0;
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        gCrys = uDetect * smoothstep(0.22, 0.42, sat) * step(c.r * 1.05, max(c.g, c.b));
+        vec3 body = uMain * (0.45 + 1.25 * lum);
+        vec3 crys = uAcc * (0.55 + 0.9 * lum);
+        diffuseColor.rgb = mix(body, crys, gCrys);
+      }`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uAcc * gCrys * 0.45;');
+}
+/* ---------- подставка и наружный контур новых досок (решение автора 09.12.2026: старые доски не трогаем,
+   новые подгоняем под старые) ----------
+   У старых досок (каменная, адская, болото) основание примерно ±5,3–5,5 клетки и глубиной 1,1–1,25 клетки.
+   Новые модели (Meshy) бывают тоньше и меньше — у них в BOARDS есть base: под половиной этой доски ставится
+   подставка тех же размеров и с окантовкой в стиле фракции, а сама диорама обрезается по контуру подставки.
+   base: { hx, hz — половина ширины и длины в клетках; top, bottom — верх и низ подставки, rim — верх окантовки (в клетках;
+   у старых досок верх рамки около 0,2); body, trim — цвета } */
+function basePlanes(B) {
+  return [[1, 0, B.hx], [-1, 0, B.hx], [0, 1, B.hz], [0, -1, B.hz]].map(([x, z, h]) => new THREE.Plane(new THREE.Vector3(-x, 0, -z), h));
+}
+function pedestal(B, plane) {
+  const g = new THREE.Group(), h = B.top - B.bottom, clip = plane ? [plane] : null;
+  const body = new THREE.MeshStandardMaterial({ color: B.body, roughness: 0.95, metalness: 0, clippingPlanes: clip });
+  const trim = new THREE.MeshStandardMaterial({ color: B.trim, roughness: 0.8, metalness: 0.05, clippingPlanes: clip });
+  const box = (w, hh, d, m, y) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), m); o.position.y = y; o.receiveShadow = true; g.add(o); };
+  box(2 * B.hx, h, 2 * B.hz, body, B.bottom + h / 2);                         // основание
+  box(2 * B.hx + 0.3, 0.2, 2 * B.hz + 0.3, body, B.bottom + 0.1);             // выступ внизу
+  box(2 * B.hx + 0.06, 0.1, 2 * B.hz + 0.06, trim, B.bottom + 0.28);          // полоса по низу
+  // окантовка по верхнему краю — наружный контур
+  const W = 0.24, Hh = (B.rim != null ? B.rim : B.top + 0.14) - B.top, y = B.top + Hh / 2;   // rim — высота верха окантовки, как у рамок старых досок
+  for (const s of [-1, 1]) {
+    const a = new THREE.Mesh(new THREE.BoxGeometry(2 * B.hx + 0.04, Hh, W), trim); a.position.set(0, y, s * (B.hz - W / 2 + 0.02)); g.add(a);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(W, Hh, 2 * B.hz + 0.04), trim); b.position.set(s * (B.hx - W / 2 + 0.02), y, 0); g.add(b);
+  }
+  return g;
+}
+/* ---------- шевеление щупалец доски (b.wobble) ----------
+   Модель неподвижная (Tripo), двигаем вершины в шейдере. Щупальца находим по цвету текстуры — розово-бордовая плоть
+   (у кости клинков, гребней и рамки зелёного в цвете больше: g/r около 0,7, у плоти 0,45–0,5) — и по месту: плоть за краем
+   подставки (дальше ≈5,5 клетки от центра поля) или высоко над рамкой на углах (там щупальца с пастями и разлом).
+   Подставку и глаза на рамке не трогаем: по цвету они как плоть, но стоят ближе к полю и ниже. Соседние вершины сдвигаются
+   почти одинаково (медленная волна по координатам), поэтому сетка модели не рвётся. */
+const boardTime = { value: 0 };
+function wobbleShader(b) {
+  const S = (b.CW + b.RH) / 2;
+  return sh => {
+    sh.uniforms.uTime = boardTime;
+    sh.vertexShader = `uniform float uTime;
+#ifdef USE_MAP
+uniform sampler2D map;
+#endif
+` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    {
+      float w = 0.0;
+      #ifdef USE_MAP
+        vec3 c = texture2D(map, MAP_UV).rgb;
+        float flesh = (1.0 - smoothstep(0.52, 0.62, c.g / max(c.r, 0.02))) * step(0.1, c.r);
+        // координаты Blender: x = position.x, y = −position.z, высота = position.y
+        float dx = abs(position.x - ${b.CX.toFixed(4)}) / ${b.CW.toFixed(4)}, dy = abs(-position.z - ${b.CY.toFixed(4)}) / ${b.RH.toFixed(4)};
+        float hc = (position.y - ${b.ZS.toFixed(4)}) / ${S.toFixed(4)};
+        float outer = smoothstep(5.5, 6.0, max(dx, dy));
+        float cornerHigh = step(3.6, min(dx, dy)) * smoothstep(0.35, 0.75, hc);
+        w = flesh * max(outer, cornerHigh);
+      #endif
+      if (w > 0.0) {
+        float ph = (position.x - position.z) * 7.0 + position.y * 9.0;
+        float a = w * ${(S * 0.22).toFixed(4)} * (0.6 + 0.4 * clamp(hc, 0.0, 2.5));
+        transformed.x += sin(uTime * 1.1 + ph) * a;
+        transformed.z += cos(uTime * 0.85 + ph * 1.3) * a;
+        transformed.y += sin(uTime * 1.5 + ph * 0.7) * a * 0.45;
+      }
+    }`);
+  };
+}
+/* ---------- подсветка предметов доски (головоломки, js/gl/puzzles.js) ----------
+   HI_N «пятен»: центр в мире, радиус, цвет, яркость. В шейдере досок поверхность модели внутри пятна светится этим цветом
+   (с сохранением рисунка текстуры) — светится сам предмет доски, без добавленных объектов. */
+const HI_N = 12;
+const HI = { p: { value: Array.from({ length: HI_N }, () => new THREE.Vector4(0, -99, 0, 0.001)) },
+  c: { value: Array.from({ length: HI_N }, () => new THREE.Vector4(0, 0, 0, 0)) } };
+let hiNext = 0;
+const hiApi = {
+  alloc: () => (hiNext < HI_N ? hiNext++ : HI_N - 1),
+  free: i => { HI.c.value[i].w = 0; },
+  set: (i, pos, r, col, k) => { HI.p.value[i].set(pos.x, pos.y, pos.z, r); HI.c.value[i].set(col.r, col.g, col.b, k); },
+};
+function hiReset() { hiNext = 0; HI.c.value.forEach(v => v.set(0, 0, 0, 0)); HI.p.value.forEach(v => v.set(0, -99, 0, 0.001)); }
+function hiliteShader(sh) {
+  sh.uniforms.uHiP = HI.p; sh.uniforms.uHiC = HI.c;
+  sh.vertexShader = 'varying vec3 vHiW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>',
+    '#include <worldpos_vertex>\n  vHiW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = `uniform vec4 uHiP[${HI_N}];\nuniform vec4 uHiC[${HI_N}];\nvarying vec3 vHiW;\n` + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    for (int i = 0; i < ${HI_N}; i++) {
+      if (uHiC[i].w <= 0.0) continue;
+      float k = 1.0 - smoothstep(uHiP[i].w * 0.35, uHiP[i].w, distance(vHiW, uHiP[i].xyz));
+      totalEmissiveRadiance += uHiC[i].rgb * uHiC[i].w * k * (0.35 + diffuseColor.rgb);
+    }`);
 }
 // своя копия диорамы со своими материалами (у двух половин разные плоскости обрезки)
 const dioramaCache = {};
@@ -183,7 +400,18 @@ function diorama(key, side) {
   if (dioramaCache[id]) return dioramaCache[id];
   const m = models[BOARDS[key].path]; if (!m) return null;
   const d = m.scene.clone(true);
-  d.traverse(o => { if (o.isMesh) { o.castShadow = false; o.material = o.material.clone(); } });
+  const b = BOARDS[key];
+  d.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = false; o.material = o.material.clone();
+    // текстуры диорамы — максимальная анизотропная фильтрация: клетки под углом и вдали не размываются и не мерцают
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'])
+      if (o.material[k] && o.material[k].anisotropy !== MAX_ANISO) { o.material[k].anisotropy = MAX_ANISO; o.material[k].needsUpdate = true; }
+    // подсветка предметов головоломок (пятна HI) + шевеление щупалец (b.wobble)
+    const wob = b.wobble ? wobbleShader(b) : null;
+    o.material.onBeforeCompile = sh => { if (wob) wob(sh); hiliteShader(sh); };
+    o.material.customProgramCacheKey = () => 'fcBoard:' + (wob ? key : '');
+  });
   return dioramaCache[id] = d;
 }
 function switchBoard(keys, force) {
@@ -191,6 +419,8 @@ function switchBoard(keys, force) {
   halves = keys.slice();
   clearConv(); convGame = null;
   for (const k in tileTex) { tileTex[k].dispose(); delete tileTex[k]; }
+  for (const pz of puzzles) pz.dispose();
+  puzzles = []; hiReset();
   boardGroup.clear();
   // фигуры стоят по старой высоте клеток — снимаем, render() расставит заново
   piecesGroup.clear(); pieces.clear();
@@ -206,19 +436,29 @@ function switchBoard(keys, force) {
     if (b.floaters) addFloaters(same ? -1 : side);
     d.scale.set(1 / b.CW, 1 / ((b.CW + b.RH) / 2), 1 / b.RH);
     d.position.set(-b.CX / b.CW, -b.ZS / ((b.CW + b.RH) / 2), b.CY / b.RH);
-    // фракции всегда достаётся «своя» половина доски (b.own: south — ряды 1–4 диорамы, у демонов сторона с котлом;
-    // north — ряды 5–8, у болота сторона со свечами). Если она не с той стороны — разворот на 180° (цвета клеток не меняются).
-    const flip = !same && ((b.own === 'south') !== (side === 0));
+    // белым — ближняя половина своей доски (ряды 1–4 диорамы), чёрным — дальняя (ряды 5–8), без разворота:
+    // так видны обе стороны каждой доски (автор 10.12.2026). Раньше фракции всегда доставалась одна «своя» половина (b.own).
+    const flip = false;
     const pivot = new THREE.Group(); pivot.add(d);
     pivot.rotation.y = flip ? Math.PI : 0;
     const plane = same ? null : new THREE.Plane(new THREE.Vector3(0, 0, side ? -1 : 1), 0);
-    d.traverse(o => { if (o.isMesh) o.material.clippingPlanes = plane ? [plane] : null; });
+    // у новых досок (b.base) — своя подставка размером со старые и обрезка по её контуру
+    const planes = (b.base ? basePlanes(b.base) : []).concat(plane ? [plane] : []);
+    d.traverse(o => { if (o.isMesh) o.material.clippingPlanes = planes.length ? planes : null; });
+    if (b.base) { boardGroup.add(pedestal(b.base, plane)); groundY = Math.min(groundY, b.base.bottom - 0.02); }
     boardGroup.add(pivot);
     groundY = Math.min(groundY, (m.min.y - b.ZS) / ((b.CW + b.RH) / 2) - 0.02);
     // свет этой доски — только тот, что стоит на её «своей» половине
+    // пасхалки: у каждой половины доски — своя (js/gl/puzzles.js HOTSPOT_FOR); целая доска — обе
+    const H = HOTSPOT_FOR[key] || {};
+    for (const [half, hs] of [['south', 0], ['north', 1]]) {
+      if (!same && hs !== side) continue;
+      if (half === 'south' && b.puzzle) addPuzzle(b, key, pivot, same, flip);
+      if (H[half]) addHotspots(H[half], b, pivot, same, flip, hs);
+    }
     for (const [bx, by, col, pow] of b.lights) {
       const p = boardToWorld(b, bx, by, 1.2);
-      if (!same && (b.own === 'south' ? p.z < 0 : p.z > 0)) continue;
+      if (!same && (side === 0 ? p.z < 0 : p.z > 0)) continue;
       if (flip) { p.x = -p.x; p.z = -p.z; }
       const l = new THREE.PointLight(col, pow, 7, 2); l.position.copy(p); boardLights.add(l);
     }
@@ -234,6 +474,156 @@ function switchBoard(keys, force) {
   if (fireflies) fireflies.material.color.copy(mix(B0.flies, B1.flies));
   addLabels();
   scene.remove(hoverMark); hoverMark = cellFrame(0xffffff, 0.35); hoverMark.visible = false; scene.add(hoverMark);
+}
+/* ---------- интерактивные головоломки досок (js/gl/puzzles.js): b.puzzle = { kind, x, z, ry } ----------
+   x, z — место в клетках мира для «своей» половины доски (как будто она у белых, z > 0); высоту ставим по поверхности модели
+   (луч сверху). На чужой половине (обрезана) не ставим; при развороте доски — разворачиваем и головоломку. */
+let puzzles = [];
+const _down = new THREE.Vector3(0, -1, 0), _rc = new THREE.Raycaster();
+function addPuzzle(b, key, pivot, same, flip) {
+  const P = b.puzzle, pz = makePuzzle(P.kind, { key });
+  if (!pz) return;
+  let x = P.x, z = P.z;
+  if (!same && z < 0) return;                                           // точка на обрезанной половине
+  if (flip) { x = -x; z = -z; }
+  pivot.updateMatrixWorld(true);
+  _rc.set(new THREE.Vector3(x, 6, z), _down);
+  const h = _rc.intersectObject(pivot, true)[0];
+  pz.group.position.set(x, (h ? h.point.y : 0) + 0.24, z);
+  pz.group.rotation.y = (P.ry || 0) + (flip ? Math.PI : 0);
+  pz.group.scale.setScalar(P.scale || 1);
+  boardGroup.add(pz.group); puzzles.push(pz);
+}
+// головоломка на предметах самой модели доски (js/gl/puzzles.js HOTSPOTS: feats — места предметов в координатах Blender).
+// Место → мир — как у света доски (boardToWorld, разворот flip); высота — верх предмета (луч сверху).
+function addHotspots(hkey, b, pivot, same, flip, side) {
+  const C = HOTSPOTS[hkey];
+  if (!C) return;
+  pivot.updateMatrixWorld(true);
+  const surfaceY = (x, z) => { _rc.set(new THREE.Vector3(x, 6, z), _down); const h = _rc.intersectObject(pivot, true)[0]; return h ? h.point.y : 0; };
+  const toWorld = (bx, by) => {
+    const p = boardToWorld(b, bx, by, 0);
+    if (flip) { p.x = -p.x; p.z = -p.z; }
+    p.y = surfaceY(p.x, p.z); return p;
+  };
+  const cut = box => cutPart(pivot, box);
+  const lift = spec => liftPart(pivot, spec);
+  const pxScale = () => renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));   // размер частиц в пикселях
+  const pz = makePuzzle('hotspots', { key: hkey, side, shake, hi: hiApi, toWorld, pxScale, cut, lift });
+  if (!pz) return;
+  // [bx, by, r, h] — h (необязательно): высота точки в мире, если предмет не сверху (струны арфы, голова статуи)
+  pz.place(C.feats.map(([bx, by, r, h]) => { const pos = toWorld(bx, by); if (h != null) pos.y = h; return { pos, r: r / b.CW }; }), surfaceY);
+  boardGroup.add(pz.group); puzzles.push(pz);
+}
+/* ---------- «оживление» предметов доски (автор 10.12.2026) ----------
+   Куски сетки модели (Meshy — тысячи отдельных кусков; кусок = связная часть индекса) разбираются на «острова»; предмет — острова,
+   у которых центр в рамке spec.box = [x0,y0,z0, x1,y1,z1] (мир) и прошли фильтр spec.keep(info). Эти треугольники ВЫРЕЗАЮТСЯ из
+   модели (своя копия геометрии у диорамы) и становятся отдельным объектом с осью в spec.pivot (мир) — его можно вращать и двигать.
+   Повторный вызов на той же диораме (доска переключилась туда-обратно) берёт уже вырезанное из кэша. */
+function meshIslands(o) {
+  const g = o.geometry, pos = g.attributes.position, idx = g.index.array, nT = idx.length / 3;
+  const par = new Int32Array(pos.count); for (let i = 0; i < par.length; i++) par[i] = i;
+  const find = a => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  for (let t = 0; t < nT; t++) { const a = find(idx[3 * t]), b = find(idx[3 * t + 1]), c = find(idx[3 * t + 2]); par[b] = a; par[find(c)] = a; }
+  const isl = new Map(), v = new THREE.Vector3();
+  for (let t = 0; t < nT; t++) {
+    const r = find(idx[3 * t]); let I = isl.get(r);
+    if (!I) { I = { tris: [], c: new THREE.Vector3(), n: 0, box: new THREE.Box3() }; isl.set(r, I); }
+    I.tris.push(t);
+    for (let j = 0; j < 3; j++) { v.fromBufferAttribute(pos, idx[3 * t + j]).applyMatrix4(o.matrixWorld); I.c.add(v); I.n++; I.box.expandByPoint(v); }
+  }
+  for (const I of isl.values()) I.c.multiplyScalar(1 / I.n);
+  return [...isl.values()];
+}
+function liftPart(pivot, spec) {
+  pivot.updateMatrixWorld(true);
+  const B = new THREE.Box3(new THREE.Vector3(...spec.box.slice(0, 3)), new THREE.Vector3(...spec.box.slice(3)));
+  const P = new THREE.Vector3(...spec.pivot), grp = new THREE.Group(); grp.position.copy(P);
+  pivot.traverse(o => {
+    if (!o.isMesh || !o.geometry.attributes.position) return;
+    o.userData.lifted = o.userData.lifted || {};
+    let part = o.userData.lifted[spec.id];
+    if (!part) {
+      if (!o.userData.ownGeo) { o.geometry = o.geometry.clone(); o.userData.ownGeo = true; }
+      const g = o.geometry; if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+      const take = meshIslands(o).filter(I => B.containsPoint(I.c) && (!spec.keep || spec.keep(I)));
+      if (!take.length) return;
+      const idx = g.index.array, drop = new Uint8Array(idx.length / 3);
+      const P2 = [], N = [], U = [], v = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+      const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+      for (const I of take) for (const t of I.tris) {
+        drop[t] = 1;
+        for (let j = 0; j < 3; j++) {
+          const k = idx[3 * t + j];
+          v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld).sub(P); P2.push(v.x, v.y, v.z);
+          if (nor) { v.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize(); N.push(v.x, v.y, v.z); }
+          if (uv) U.push(uv.getX(k), uv.getY(k));
+        }
+      }
+      const keepIdx = []; for (let t = 0; t < drop.length; t++) if (!drop[t]) keepIdx.push(idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]);
+      g.setIndex(keepIdx);
+      const ng = new THREE.BufferGeometry();
+      ng.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3));
+      if (N.length) ng.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); else ng.computeVertexNormals();
+      if (U.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+      part = o.userData.lifted[spec.id] = { geo: ng, mat: o.material, tris: drop.reduce((a, b) => a + b, 0) };
+    }
+    const m = new THREE.Mesh(part.geo, part.mat); m.castShadow = m.receiveShadow = true; grp.add(m);
+  });
+  grp.userData.tris = grp.children.reduce((a, m) => a + m.geometry.attributes.position.count / 3, 0);
+  boardGroup.add(grp);
+  return grp;
+}
+// кусок модели доски (например, плавник акулы) — отдельным объектом для анимации награды. box — область в мире.
+// Результат: группа, у которой основание куска в (0,0,0), длинная сторона вдоль x, верх наклонён к −x; userData.h — высота.
+function cutPart(pivot, box) {
+  pivot.updateMatrixWorld(true);
+  const P = [], N = [], U = [], mats = [];
+  const a = new THREE.Vector3(), nm = new THREE.Matrix3(), nv = new THREE.Vector3(), cen = new THREE.Vector3();
+  let mat = null;
+  pivot.traverse(o => {
+    if (!o.isMesh || !o.geometry.attributes.position) return;
+    const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, idx = g.index;
+    nm.getNormalMatrix(o.matrixWorld);
+    const n = idx ? idx.count : pos.count, vi = k => idx ? idx.getX(k) : k;
+    for (let i = 0; i < n; i += 3) {
+      cen.set(0, 0, 0);
+      for (let j = 0; j < 3; j++) cen.add(a.fromBufferAttribute(pos, vi(i + j)).applyMatrix4(o.matrixWorld));
+      if (!box.containsPoint(cen.multiplyScalar(1 / 3))) continue;
+      mat = mat || o.material;
+      for (let j = 0; j < 3; j++) {
+        const k = vi(i + j);
+        a.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld); P.push(a.x, a.y, a.z);
+        if (nor) { nv.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize(); N.push(nv.x, nv.y, nv.z); }
+        if (uv) U.push(uv.getX(k), uv.getY(k));
+      }
+    }
+  });
+  if (!P.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  if (N.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); else g.computeVertexNormals();
+  if (U.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.computeBoundingBox();
+  const bb = g.boundingBox, c = bb.getCenter(new THREE.Vector3());
+  g.translate(-c.x, -bb.min.y, -c.z);
+  // длинная сторона — вдоль x
+  if (bb.max.z - bb.min.z > bb.max.x - bb.min.x) g.rotateY(Math.PI / 2);
+  // кончик (верхняя треть) — назад, к −x
+  const pa = g.attributes.position, H = bb.max.y - bb.min.y; let sx = 0, cnt = 0;
+  for (let i = 0; i < pa.count; i++) if (pa.getY(i) > H * 0.66) { sx += pa.getX(i); cnt++; }
+  if (cnt && sx / cnt > 0) g.rotateY(Math.PI);
+  const m = mat.clone(); m.clippingPlanes = null; m.side = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(g, m), grp = new THREE.Group(); grp.add(mesh); grp.userData.h = H;
+  return grp;
+}
+// тряска доски (награда головоломки): короткие толчки доски и фигур
+function shake(amp) {
+  anims.push({ t: 0, dur: 0.8, f: k => {
+    const a = amp * (1 - k);
+    const dx = (Math.random() - 0.5) * a, dz = (Math.random() - 0.5) * a;
+    boardGroup.position.set(dx, 0, dz); piecesGroup.position.set(dx, 0, dz);
+  }, end: () => { boardGroup.position.set(0, 0, 0); piecesGroup.position.set(0, 0, 0); } });
 }
 /* ---------- парящие кристаллы над рамкой каменной доски: медленно вращаются и покачиваются (в модели их нет) ---------- */
 let floaters = null;
@@ -312,7 +702,7 @@ function updateConv(model, delayFor) {
   if (model.game !== convGame) { clearConv(); convGame = model.game; }
   if (halves[0] === halves[1]) return;                                  // одна доска на всех — нечего перекрашивать
   for (const c of model.cells) {
-    if (!c.p || !c.def) continue;
+    if (!c.p || !c.def || c.ghost || c.x < 0 || c.x > 7 || c.y < 0 || c.y > 7) continue;
     const key = FACTION_BOARD[c.def.faction] || DEFAULT_BOARD, k = c.x + ',' + c.y;
     if ((conv.get(k) || homeBoard(c.x, c.y)) !== key) setConv(c.x, c.y, key, delayFor(c));
   }
@@ -379,7 +769,11 @@ function makePiece(p, def, cell) {
   if (m) {
     const inst = m.scene.clone(true);
     if (std) inst.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.setHex(STD_TINT[p.owner]); } });
+    // у чёрных кристаллы — красные (автор 10.12.2026); скин игрока (recolorPiece ниже) это перекрывает
+    if (std && p.owner === 1) inst.traverse(o => { if (o.isMesh) { o.material.onBeforeCompile = redCrystalShader; o.material.customProgramCacheKey = () => 'fcRedCrys'; } });
     else if (p.owner === 1) inst.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(OWN_TINT[1])); } });
+    const pal = FC.Skins && mySides().includes(p.owner) && FC.Skins.recolor(def.faction);
+    if (pal && std) recolorPiece(inst, pal, p.owner, true);   // свои модели фракций (Нежить, Демоны) — покупные скины, их не перекрашиваем
     const h = (own && MODEL_H[p.type]) || HEIGHT[shape] || 1.4;
     let k = h / m.size.y;
     const wide = Math.max(m.size.x, m.size.z) * k;
@@ -415,7 +809,8 @@ function pieceLook(obj, sub, stone) {
   obj.traverse(o => {
     if (!o.material) return;
     if (!o.userData.ownMat) {
-      o.material = o.material.clone(); o.userData.ownMat = true;
+      const src = o.material; o.material = src.clone(); o.userData.ownMat = true;
+      if (src.onBeforeCompile === recolorShader) { o.material.onBeforeCompile = recolorShader; o.material.customProgramCacheKey = src.customProgramCacheKey; o.material.userData.recolor = src.userData.recolor; }
       o.userData.base = { opacity: o.material.opacity, transparent: o.material.transparent, color: o.material.color ? o.material.color.clone() : null };
     }
     const b = o.userData.base, m = o.material;
@@ -518,13 +913,14 @@ function render(model) {
     if (!c.p) continue;
     const p = c.p; seen.add(p.id);
     let e = pieces.get(p.id);
-    if (e && (e.type !== p.type || e.owner !== p.owner || e.evolved !== !!p.evolved)) { piecesGroup.remove(e.obj); pieces.delete(p.id); e = null; }
+    const skin = skinKey(p, c.def);
+    if (e && (e.type !== p.type || e.owner !== p.owner || e.evolved !== !!p.evolved || e.skin !== skin)) { piecesGroup.remove(e.obj); pieces.delete(p.id); e = null; }
     const target = cellPos(c.x, c.y);
     if (!e) {
       const obj = makePiece(p, c.def, cellName(c.x, c.y));
       obj.position.copy(target);
       piecesGroup.add(obj);
-      e = { obj, x: c.x, y: c.y, type: p.type, owner: p.owner, evolved: !!p.evolved, stat: '', baseY: target.y };
+      e = { obj, x: c.x, y: c.y, type: p.type, owner: p.owner, evolved: !!p.evolved, skin, stat: '', baseY: target.y };
       pieces.set(p.id, e);
       if (lastTurn !== null) { obj.scale.setScalar(0.01); anims.push({ t: 0, dur: 0.35, f: k => obj.scale.setScalar(Math.max(0.01, easeOut(k))) }); }
     } else if (e.x !== c.x || e.y !== c.y) {
@@ -546,8 +942,8 @@ function render(model) {
     e.lifted = !!(model.sel && model.sel.x === c.x && model.sel.y === c.y) && !c.sub;
     e.threatened = c.threatened;
     // Рыболюди: подводная фигура — полупрозрачная и утоплена в доску; окаменевшая — серая
-    const look = (c.sub ? 's' : '') + (p.petrified ? 'p' : '');
-    if (look !== (e.look || '')) { pieceLook(e.obj, !!c.sub, !!p.petrified); e.look = look; }
+    const look = (c.sub ? 's' : '') + (c.ghost ? 'g' : '') + (p.petrified ? 'p' : '');
+    if (look !== (e.look || '')) { pieceLook(e.obj, !!c.sub || !!c.ghost, !!p.petrified); e.look = look; }
     e.sub = !!c.sub;
   }
   // захват клеток: под фигурой — дизайн доски её фракции (проявляется, когда ходящая фигура дойдёт)
@@ -1500,12 +1896,15 @@ const easeInOut = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
 let fireflies;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  boardTime.value = t;                                       // шевеление щупалец доски Хтони
+  for (const pz of puzzles) pz.update(dt);
   const spd = +(FC.SET && FC.SET.animSpeed) || 1;            // скорость анимаций из настроек
   for (let i = anims.length - 1; i >= 0; i--) {
     const a = anims[i]; a.t += dt * spd; const k = Math.min(1, a.t / a.dur);
     try { a.f(k); if (k >= 1) { anims.splice(i, 1); if (a.end) a.end(); } }
     catch (err) { console.error('анимация', err); const j = anims.indexOf(a); if (j >= 0) anims.splice(j, 1); }   // сломанная анимация убирается, остальные (и игра) идут дальше
   }
+  if (FC.Glitch && FC.Glitch.fx3d) FC.Glitch.fx3d(pieces, t);       // dev-фракция: «сбоящие» фигуры
   for (const e of pieces.values()) {
     const goal = (e.baseY || 0) + (e.lifted ? 0.18 : 0);   // baseY — высота клетки (тёмные клетки демонической доски утоплены)
     if (!anims.some(a => a.obj === e.obj)) e.obj.position.y += (goal - e.obj.position.y) * Math.min(1, dt * 10);
@@ -1557,6 +1956,12 @@ function pick(ev) {
   const hit = raycaster.intersectObject(pickPlane)[0];
   return hit ? worldToCell(hit.point) : null;
 }
+function puzzleRay(ev) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  return true;
+}
 function bindInput() {
   const el = renderer.domElement;
   let down = null;
@@ -1571,6 +1976,7 @@ function bindInput() {
     lift(e);
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > (down.touch ? 12 : 6);
+    if (!moved && down.b === 0 && puzzles.length && puzzleRay(e) && puzzles.some(pz => pz.hit(raycaster))) { down = null; return; }
     if (!moved && down.b === 0) {
       const c = pick(e);
       if (c) {
@@ -1584,6 +1990,10 @@ function bindInput() {
   el.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch') return;          // на сенсорном экране нет наведения
     if (e.buttons) { FC.UI.hover(null); hoverMark.visible = false; return; }
+    if (puzzles.length) {
+      el.style.cursor = puzzleRay(e) && puzzles.some(pz => pz.over(raycaster)) ? 'pointer' : '';
+      puzzles.forEach(pz => pz.look && pz.look(pointer.x, pointer.y));   // глаза на досках следят за курсором
+    }
     const c = pick(e);
     if (c) { const p = cellPos(c[0], c[1]); hoverMark.position.copy(p); hoverMark.visible = true; FC.UI.hover(c[0], c[1], e.clientX, e.clientY); }
     else { hoverMark.visible = false; FC.UI.hover(null); }
@@ -1749,7 +2159,10 @@ function setActive(on) {                                 // 2D-режим: 3D-с
   glActive = on; renderer.setAnimationLoop(on ? tick : null);
   if (on) { clock.getDelta(); resize(); }
 }
-FC.GL = { render, coinToss, screenAngle, setActive,
+FC.GL = { _dev: { islands: (box) => { const out = []; boardGroup.traverse(o => { if (o.isMesh && o.geometry.index && o.geometry.attributes.uv && o.geometry.attributes.position.count > 5000) { o.updateMatrixWorld(true); const B = new THREE.Box3(new THREE.Vector3(...box.slice(0, 3)), new THREE.Vector3(...box.slice(3))); meshIslands(o).forEach(I => { if (B.containsPoint(I.c)) out.push({ n: I.tris.length, c: I.c.toArray().map(v => +v.toFixed(2)), min: I.box.min.toArray().map(v => +v.toFixed(2)), max: I.box.max.toArray().map(v => +v.toFixed(2)) }); }); } }); return out; },
+  puzzles: () => puzzles, camera: () => camera, controls: () => controls, board: (a, b) => switchBoard([a, b], true),
+    snap: (w = 640) => { renderer.render(scene, camera); const src = renderer.domElement, c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * src.height / src.width); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.72); } },   // для проверки головоломок из консоли
+  render, coinToss, screenAngle, setActive,
   shotDelay: type => BOW_SHOOTERS.has(type) ? 0.7 : 0,   // звук лука ждёт, пока в 3D натянется тетива (щелчок тетивы — в момент выстрела)
   fxCount: () => fxGroup.children.length, hlCount: () => hlGroup.children.length,
   hlSnap: () => { const r = []; hlGroup.traverse(o => { if (o.material) r.push([o.material.opacity.toFixed(2), !!o.material.userData.slow, o.position.y.toFixed(3), o.parent && o.parent.position.x.toFixed(2)]); }); return r.slice(0, 6); },

@@ -4,20 +4,23 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root 'web'
 $utf8 = New-Object System.Text.UTF8Encoding $false
+& (Join-Path $root 'tools\rules-version.ps1') -Root $root | Out-Null   # rules version for ranked play (js/rules-version.js)
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # page: index-gl.html becomes index.html; links to the desktop-only views are dropped
 $html = [IO.File]::ReadAllText((Join-Path $root 'index-gl.html'), $utf8)
 $html = [regex]::Replace($html, '\s*<a class="viewlink"[^>]*>[^<]*</a>', '')
+$html = [regex]::Replace($html, '(?s)\s*<!--DEV-->.*?<!--/DEV-->', '')   # dev-only parts (folder dev\) never go to the site
 [IO.File]::WriteAllText((Join-Path $out 'index.html'), $html, $utf8)
 
-$copy = @('manifest.webmanifest', 'css\style.css', 'css\style3d.css', 'css\gl.css', 'css\hud.css', 'css\mobile.css', 'css\talk.css') +
+$copy = @('manifest.webmanifest', 'admin.html', 'css\style.css', 'css\style3d.css', 'css\gl.css', 'css\hud.css', 'css\mobile.css', 'css\talk.css') +
   (Get-ChildItem "$root\js" -Recurse -Filter *.js | Where-Object { $_.Name -ne 'camera3d.js' } | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\models" -Recurse -Filter *.glb | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\icons" -Filter *.png | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\music" -Filter *.mp3 -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\voice" -Recurse -Include *.mp3,*.wav,*.webm -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
+  (Get-ChildItem "$root\sfx" -Filter *.wav -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +   # звуки пасхалок (без sfx\gen и sfx\preview)
   (Get-ChildItem "$root\art\portraits" -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) }) +
   (Get-ChildItem "$root\art\coins" -Filter *.jpg -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
 foreach ($f in $copy) {
